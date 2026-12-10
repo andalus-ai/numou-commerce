@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>tech.kayys.numou</groupId>
+        <artifactId>numou-commerce</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>numou-configuration-modules</artifactId>
+    <packaging>pom</packaging>
+
+    <name>Numou Commerce - Configuration Aggregator</name>
+    <description>
+        Commerce Configuration Capability (product01.md Phase E + product02.md):
+        transient customer selections with status (DRAFT/VALID/INVALID/
+        COMPLETED/CANCELLED), validated against product specifications,
+        bridged to pricing. Selections are immutable value objects for the
+        duration of a transaction — not a durable product aggregate.
+    </description>
+
+    <modules>
+        <module>numou-configuration-domain</module>
+        <module>numou-configuration-spi</module>
+        <module>numou-configuration-application</module>
+        <module>numou-configuration-adapter</module>
+    </modules>
+
+</project>

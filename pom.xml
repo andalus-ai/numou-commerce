@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>tech.kayys.numou</groupId>
+        <artifactId>numou-framework</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../core/framework/pom.xml</relativePath>
+    </parent>
+    <artifactId>numou-commerce</artifactId>
+    <packaging>pom</packaging>
+    <name>Numou Commerce - Aggregator</name>
+    <description>
+        Reusable commerce primitives and channel applications. Omnichannel
+        composes existing commerce capabilities and is optional for domain modules.
+    </description>
+    <modules>
+        <module>offering</module>
+        <module>configuration</module>
+        <module>pricing</module>
+        <module>promotion</module>
+        <module>affiliate</module>
+        <module>subscription</module>
+        <module>pos</module>
+        <module>kiosk</module>
+        <module>omnichannel</module>
+        <module>marketplace</module>
+    </modules>
+</project>

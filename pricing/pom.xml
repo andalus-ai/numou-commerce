@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>tech.kayys.numou</groupId>
+        <artifactId>numou-commerce</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>numou-pricing-modules</artifactId>
+    <packaging>pom</packaging>
+
+    <name>Numou Commerce - Pricing Aggregator</name>
+    <description>
+        Commerce Pricing Capability (product01.md Phase D):
+        storefront price resolution over an offering + validated
+        configuration. Consumes offering/configuration by ID only.
+        Distinct from finance/billing pricing (invoice-time calculation).
+    </description>
+
+    <modules>
+        <module>numou-pricing-domain</module>
+        <module>numou-pricing-spi</module>
+        <module>numou-pricing-application</module>
+        <module>numou-pricing-adapter</module>
+    </modules>
+
+</project>
