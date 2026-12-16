@@ -22,7 +22,6 @@
         <module>pricing</module>
         <module>promotion</module>
         <module>affiliate</module>
-        <module>subscription</module>
         <module>pos</module>
         <module>kiosk</module>
         <module>omnichannel</module>
