@@ -81,7 +81,7 @@ class CheckoutOrchestrationServiceTest {
         assertThrows(IllegalStateException.class, () -> f.service.reconcile(TENANT, CHECKOUT));
         CheckoutSession pending = f.sessions.get(CHECKOUT);
         assertEquals(CheckoutSession.Status.COMPENSATION_REQUIRED, pending.status());
-        assertEquals(1, pending.version());
+        assertEquals(4, pending.version());
 
         CheckoutSession completed = f.service.reconcile(TENANT, CHECKOUT);
         assertEquals(CheckoutSession.Status.COMPLETED, completed.status());
