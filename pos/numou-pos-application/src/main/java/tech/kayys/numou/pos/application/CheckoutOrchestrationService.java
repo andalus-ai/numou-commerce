@@ -101,8 +101,18 @@ public final class CheckoutOrchestrationService {
                 || p.amount().compareTo(s.amount().amount()) != 0 || !p.currency().equals(s.amount().currency().code()))
             throw new IllegalStateException("payment obligation does not match checkout");
         if (p.status() == Status.SUCCEEDED) {
-            if (s.status() != CheckoutSession.Status.PAID) s = repository.update(s.markPaid(clock.instant()), s.version());
-            inventory.commit(tenant, s.reservationReference(), key(checkoutId, "commit-stock"));
+            if (s.status() != CheckoutSession.Status.PAID
+                    && s.status() != CheckoutSession.Status.COMPENSATION_REQUIRED)
+                s = repository.update(s.markPaid(clock.instant()), s.version());
+            try {
+                // The stable idempotency key makes an ambiguous timeout safe to retry.
+                inventory.commit(tenant, s.reservationReference(), key(checkoutId, "commit-stock"));
+            } catch (RuntimeException commitFailure) {
+                if (s.status() == CheckoutSession.Status.PAID) {
+                    s = repository.update(s.requireCompensation(clock.instant()), s.version());
+                }
+                throw commitFailure;
+            }
             return repository.update(s.complete(clock.instant()), s.version());
         }
         if (p.status() == Status.FAILED || p.status() == Status.CANCELLED || p.status() == Status.EXPIRED) {
