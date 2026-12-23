@@ -18,7 +18,7 @@ public record CheckoutSession(UUID id, String tenantId, UUID saleId, Money amoun
         if (updatedAt.isBefore(createdAt) || version < 0) throw new IllegalArgumentException("invalid checkout chronology/version");
         if (status != Status.STOCK_PENDING && reservationReference == null)
             throw new IllegalArgumentException("reservation reference required");
-        if ((status == Status.PAYMENT_PENDING || status == Status.PAYMENT_UNKNOWN || status == Status.PAID || status == Status.COMPLETED)
+        if ((status == Status.PAYMENT_PENDING || status == Status.PAYMENT_UNKNOWN || status == Status.PAID || status == Status.COMPLETED || status == Status.COMPENSATION_REQUIRED)
                 && paymentId == null) throw new IllegalArgumentException("payment id required");
     }
     public static CheckoutSession start(UUID id, String tenant, UUID sale, Money amount, Instant now) {
@@ -40,8 +40,16 @@ public record CheckoutSession(UUID id, String tenantId, UUID saleId, Money amoun
         if (status != Status.PAYMENT_PENDING && status != Status.PAYMENT_UNKNOWN) throw new IllegalStateException("invalid payment transition");
         return next(Status.PAID, reservationReference, paymentId, now);
     }
+    /** Records that payment is confirmed but inventory finalization must be retried. */
+    public CheckoutSession requireCompensation(Instant now) {
+        if (status == Status.COMPENSATION_REQUIRED) return this;
+        require(Status.PAID);
+        return next(Status.COMPENSATION_REQUIRED, reservationReference, paymentId, now);
+    }
     public CheckoutSession complete(Instant now) {
-        require(Status.PAID); return next(Status.COMPLETED, reservationReference, paymentId, now);
+        if (status != Status.PAID && status != Status.COMPENSATION_REQUIRED)
+            throw new IllegalStateException("checkout cannot complete in " + status);
+        return next(Status.COMPLETED, reservationReference, paymentId, now);
     }
     public CheckoutSession cancel(Instant now) {
         if (status != Status.PAYMENT_PENDING && status != Status.PAYMENT_UNKNOWN) throw new IllegalStateException("invalid cancellation transition");
