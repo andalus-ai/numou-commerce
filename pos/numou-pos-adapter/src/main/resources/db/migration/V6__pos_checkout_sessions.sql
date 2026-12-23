@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS pos_checkout_session (
     PRIMARY KEY (tenant_id, checkout_id),
     CHECK (updated_at >= created_at),
     CHECK (status = 'STOCK_PENDING' OR reservation_reference IS NOT NULL),
-    CHECK (status NOT IN ('PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'COMPLETED') OR payment_id IS NOT NULL)
+    CHECK (status NOT IN ('PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'COMPLETED', 'COMPENSATION_REQUIRED') OR payment_id IS NOT NULL)
 );
 
 CREATE INDEX IF NOT EXISTS ix_pos_checkout_reconciliation
