@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -49,19 +50,55 @@ class PosEventConsumerTest {
     }
 
     @Test
-    void handlerFailureIsPropagatedForRetry() {
-        PosEventConsumer service = new PosEventConsumer((tenant, consumer, event, handler) -> handler.getClass() != null && failHandler(handler));
-        assertThrows(IllegalStateException.class,
-                () -> service.consume("finance-ledger", event(), () -> { throw new IllegalStateException("temporary failure"); }));
+    void trimsConsumerNameBeforePassingItToInbox() {
+        AtomicReference<String> captured = new AtomicReference<>();
+        PosEventInbox inbox = (tenant, consumer, event, handler) -> {
+            captured.set(consumer);
+            handler.run();
+            return true;
+        };
+
+        new PosEventConsumer(inbox).consume("  inventory-projection  ", event(), () -> { });
+
+        assertEquals("inventory-projection", captured.get());
     }
 
-    private static boolean failHandler(Runnable handler) {
-        handler.run();
-        return true;
+    @Test
+    void rejectsConsumerNameLongerThanDatabaseColumnLimitBeforeCallingInbox() {
+        AtomicInteger calls = new AtomicInteger();
+        PosEventInbox inbox = (tenant, consumer, event, handler) -> {
+            calls.incrementAndGet();
+            return false;
+        };
+        String tooLong = "x".repeat(PosEventConsumer.MAX_CONSUMER_NAME_LENGTH + 1);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new PosEventConsumer(inbox).consume(tooLong, event(), () -> { }));
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void rejectsBlankConsumerName() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new PosEventConsumer((tenant, consumer, event, handler) -> false)
+                        .consume("   ", event(), () -> { }));
+    }
+
+    @Test
+    void handlerFailureIsPropagatedForRetry() {
+        PosEventConsumer service = new PosEventConsumer((tenant, consumer, event, handler) -> {
+            handler.run();
+            return true;
+        });
+        assertThrows(IllegalStateException.class,
+                () -> service.consume("finance-ledger", event(), () -> {
+                    throw new IllegalStateException("temporary failure");
+                }));
     }
 
     private static PosOutboxEvent event() {
         return new PosOutboxEvent(UUID.randomUUID(), UUID.randomUUID(), "Sale",
-                UUID.randomUUID().toString(), "pos.sale.completed", 1, Instant.parse("2026-01-01T00:00:00Z"), "{}");
+                UUID.randomUUID().toString(), "pos.sale.completed", 1,
+                Instant.parse("2026-01-01T00:00:00Z"), "{}");
     }
 }
