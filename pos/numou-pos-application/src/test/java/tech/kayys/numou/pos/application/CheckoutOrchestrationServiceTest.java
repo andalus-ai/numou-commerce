@@ -73,6 +73,21 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(1, f.commitCalls);
     }
 
+    @Test void paidCheckoutRetriesInventoryFinalizationAfterCompensationIsRequired() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.failNextCommit = true;
+
+        assertThrows(IllegalStateException.class, () -> f.service.reconcile(TENANT, CHECKOUT));
+        CheckoutSession pending = f.sessions.get(CHECKOUT);
+        assertEquals(CheckoutSession.Status.COMPENSATION_REQUIRED, pending.status());
+        assertEquals(1, pending.version());
+
+        CheckoutSession completed = f.service.reconcile(TENANT, CHECKOUT);
+        assertEquals(CheckoutSession.Status.COMPLETED, completed.status());
+        assertEquals(2, f.commitCalls);
+    }
+
     @Test void unknownPaymentDoesNotReleaseOrCommitStock() {
         Fixture f = new Fixture(CheckoutPaymentPort.Status.UNKNOWN);
         f.service.start(TENANT, CHECKOUT, SALE_ID);
@@ -102,6 +117,7 @@ class CheckoutOrchestrationServiceTest {
         final Map<UUID, CheckoutSession> sessions = new HashMap<>();
         final CheckoutRepository repository;
         int reserveCalls, commitCalls, releaseCalls, createPaymentCalls, quoteCalls;
+        boolean failNextCommit;
         CheckoutPaymentPort.Status paymentStatus;
         Sale sale = openSale();
         Money quote = total;
@@ -142,7 +158,13 @@ class CheckoutOrchestrationServiceTest {
                 public Reservation reserve(String tenant, UUID checkout, UUID saleId, String key) {
                     reserveCalls++; return new Reservation("reservation-1");
                 }
-                public void commit(String tenant, String ref, String key) { commitCalls++; }
+                public void commit(String tenant, String ref, String key) {
+                    commitCalls++;
+                    if (failNextCommit) {
+                        failNextCommit = false;
+                        throw new IllegalStateException("inventory commit temporarily unavailable");
+                    }
+                }
                 public void release(String tenant, String ref, String key) { releaseCalls++; }
             };
             CheckoutPaymentPort payment = new CheckoutPaymentPort() {
