@@ -15,5 +15,6 @@
     <description>Reusable campaigns, task participation, evidence review, and reward orchestration.</description>
     <modules>
         <module>numou-crowdsourcing-domain</module>
+        <module>numou-crowdsourcing-application</module>
     </modules>
 </project>
