@@ -26,5 +26,6 @@
         <module>kiosk</module>
         <module>omnichannel</module>
         <module>marketplace</module>
+        <module>crowdsourcing</module>
     </modules>
 </project>
