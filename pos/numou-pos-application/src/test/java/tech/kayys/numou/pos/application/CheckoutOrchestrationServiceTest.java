@@ -44,6 +44,30 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(1, f.quoteCalls);
     }
 
+    @Test void concurrentCreateWinnerIsReloadedInsteadOfCreatingDuplicateSideEffects() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
+        f.raceCreateOnce = true;
+
+        CheckoutSession result = f.service.start(TENANT, CHECKOUT, SALE_ID);
+
+        assertEquals(CheckoutSession.Status.PAYMENT_PENDING, result.status());
+        assertEquals(1, f.reserveCalls);
+        assertEquals(1, f.createPaymentCalls);
+        assertEquals(1, f.sessions.size());
+    }
+
+    @Test void committedReservationUpdateWithLostResponseIsReloadedBeforePaymentCreation() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
+        f.commitThenThrowOnce = true;
+
+        CheckoutSession result = f.service.start(TENANT, CHECKOUT, SALE_ID);
+
+        assertEquals(CheckoutSession.Status.PAYMENT_PENDING, result.status());
+        assertEquals(1, f.reserveCalls);
+        assertEquals(1, f.createPaymentCalls);
+        assertEquals(2, f.sessions.get(CHECKOUT).version());
+    }
+
     @Test void checkoutRejectsMissingOrNonOpenSaleBeforeReservingStock() {
         Fixture missing = new Fixture(CheckoutPaymentPort.Status.PENDING);
         missing.sale = null;
@@ -118,6 +142,8 @@ class CheckoutOrchestrationServiceTest {
         final CheckoutRepository repository;
         int reserveCalls, commitCalls, releaseCalls, createPaymentCalls, quoteCalls;
         boolean failNextCommit;
+        boolean raceCreateOnce;
+        boolean commitThenThrowOnce;
         CheckoutPaymentPort.Status paymentStatus;
         Sale sale = openSale();
         Money quote = total;
@@ -139,13 +165,22 @@ class CheckoutOrchestrationServiceTest {
                 }
                 public CheckoutSession create(CheckoutSession s) {
                     if (sessions.putIfAbsent(s.id(), s) != null) throw new IllegalStateException("duplicate");
+                    if (raceCreateOnce) {
+                        raceCreateOnce = false;
+                        throw new IllegalStateException("concurrent request committed the unique checkout first");
+                    }
                     return s;
                 }
                 public CheckoutSession update(CheckoutSession s, long expected) {
                     CheckoutSession old = sessions.get(s.id());
                     if (old == null || !old.tenantId().equals(s.tenantId()) || old.version() != expected)
                         throw new IllegalStateException("version conflict");
-                    sessions.put(s.id(), s); return s;
+                    sessions.put(s.id(), s);
+                    if (commitThenThrowOnce) {
+                        commitThenThrowOnce = false;
+                        throw new IllegalStateException("checkout update committed but response was lost");
+                    }
+                    return s;
                 }
             };
             CheckoutSalePort salePort = (tenant, id) -> Optional.ofNullable(sale)
