@@ -68,14 +68,23 @@ public final class CheckoutOrchestrationService {
             if (!total.isPositive() || !total.currency().code().equals(sale.currency())) {
                 throw new IllegalStateException("checkout quote must be positive and use the sale currency");
             }
-            s = repository.create(CheckoutSession.start(checkoutId, tenant, saleId, total, clock.instant()));
+            CheckoutSession candidate = CheckoutSession.start(checkoutId, tenant, saleId, total, clock.instant());
+            try {
+                s = repository.create(candidate);
+            } catch (RuntimeException createFailure) {
+                // A concurrent request may have won the tenant+checkout unique key.
+                s = repository.find(tenant, checkoutId).orElseThrow(() -> createFailure);
+                if (!s.saleId().equals(saleId)) {
+                    throw new IllegalStateException("checkout key reused with a different sale", createFailure);
+                }
+            }
         } else if (!s.saleId().equals(saleId)) {
             throw new IllegalStateException("checkout key reused with a different sale");
         }
 
         if (s.status() == CheckoutSession.Status.STOCK_PENDING) {
             var reservation = inventory.reserve(tenant, checkoutId, saleId, key(checkoutId, "reserve"));
-            s = repository.update(s.reserveStock(reservation.reference(), clock.instant()), s.version());
+            s = updateOrReload(tenant, s, s.reserveStock(reservation.reference(), clock.instant()));
         }
         if (s.status() == CheckoutSession.Status.PAYMENT_PENDING && s.paymentId() == null) {
             PaymentSnapshot p = payments.createOrGet(new PaymentRequest(tenant, key(checkoutId, "payment"),
@@ -83,7 +92,7 @@ public final class CheckoutOrchestrationService {
             if (!p.tenantId().equals(tenant) || p.amount().compareTo(s.amount().amount()) != 0
                     || !p.currency().equals(s.amount().currency().code()))
                 throw new IllegalStateException("created payment obligation does not match checkout");
-            s = repository.update(s.attachPayment(p.paymentId(), clock.instant()), s.version());
+            s = updateOrReload(tenant, s, s.attachPayment(p.paymentId(), clock.instant()));
         }
         return s;
     }
@@ -103,25 +112,41 @@ public final class CheckoutOrchestrationService {
         if (p.status() == Status.SUCCEEDED) {
             if (s.status() != CheckoutSession.Status.PAID
                     && s.status() != CheckoutSession.Status.COMPENSATION_REQUIRED)
-                s = repository.update(s.markPaid(clock.instant()), s.version());
+                s = updateOrReload(tenant, s, s.markPaid(clock.instant()));
+            if (s.status() == CheckoutSession.Status.COMPLETED) return s;
             try {
-                // The stable idempotency key makes an ambiguous timeout safe to retry.
+                // The stable idempotency key makes concurrent and ambiguous retries safe.
                 inventory.commit(tenant, s.reservationReference(), key(checkoutId, "commit-stock"));
             } catch (RuntimeException commitFailure) {
                 if (s.status() == CheckoutSession.Status.PAID) {
-                    s = repository.update(s.requireCompensation(clock.instant()), s.version());
+                    s = updateOrReload(tenant, s, s.requireCompensation(clock.instant()));
                 }
                 throw commitFailure;
             }
-            return repository.update(s.complete(clock.instant()), s.version());
+            if (s.status() == CheckoutSession.Status.COMPLETED) return s;
+            return updateOrReload(tenant, s, s.complete(clock.instant()));
         }
         if (p.status() == Status.FAILED || p.status() == Status.CANCELLED || p.status() == Status.EXPIRED) {
             inventory.release(tenant, s.reservationReference(), key(checkoutId, "release-stock"));
-            return repository.update(s.cancel(clock.instant()), s.version());
+            return updateOrReload(tenant, s, s.cancel(clock.instant()));
         }
         if (p.status() == Status.UNKNOWN && s.status() != CheckoutSession.Status.PAYMENT_UNKNOWN)
-            return repository.update(s.markUnknown(clock.instant()), s.version());
+            return updateOrReload(tenant, s, s.markUnknown(clock.instant()));
         return s;
+    }
+
+    /**
+     * Resolves a lost update response or optimistic-lock race by reloading the
+     * winning version. If no newer committed state exists, preserve the failure.
+     */
+    private CheckoutSession updateOrReload(String tenant, CheckoutSession current, CheckoutSession next) {
+        try {
+            return repository.update(next, current.version());
+        } catch (RuntimeException updateFailure) {
+            CheckoutSession latest = repository.find(tenant, current.id()).orElse(null);
+            if (latest != null && latest.version() > current.version()) return latest;
+            throw updateFailure;
+        }
     }
 
     private static String key(UUID id, String operation) { return "pos:" + id + ":" + operation; }
