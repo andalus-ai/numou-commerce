@@ -1,0 +1,91 @@
+# POS checkout external capability contract
+
+POS checkout is a retryable saga. Commerce owns checkout orchestration and its
+local state; Inventory owns reservations and stock finalization; Payment owns
+payment obligations, provider execution, and payment reconciliation. A checkout
+timeout is never evidence that an external operation failed.
+
+## Operation identity
+
+Every external command must use the stable key derived from the checkout ID:
+
+| Operation | Idempotency key |
+| --- | --- |
+| Reserve inventory | `pos:<checkoutId>:reserve` |
+| Create payment obligation | `pos:<checkoutId>:payment` |
+| Commit reservation | `pos:<checkoutId>:commit-stock` |
+| Release reservation | `pos:<checkoutId>:release-stock` |
+
+Keys are scoped by tenant and operation at the capability boundary. A capability
+must durably persist the first accepted request and its semantic fingerprint.
+A replay with the same key and same fingerprint returns the original operation;
+the same key with a different fingerprint must fail with an explicit conflict.
+Do not silently return an unrelated operation.
+
+Fingerprints must be computed from canonical semantic fields, not mutable
+presentation text or map iteration order. Include tenant and operation identity.
+For payment creation include checkout reference, amount, and currency. For
+inventory reservation include checkout/sale reference and the canonical item,
+quantity, and location requirements. Commit/release fingerprints include the
+reservation reference and operation kind. Hashes are useful for storage and
+comparison, but must not replace authorization or tenant scoping.
+
+## Payment capability
+
+The shared `PaymentApplicationPort` contract in Numou Finance already requires
+durable tenant-scoped idempotency, returns an existing obligation only for an
+identical request, and defines `IdempotencyConflictException` for semantic
+request reuse. It also explicitly prohibits interpreting timeouts as provider
+failure.
+
+The POS adapter passes the stable key and checkout reference through unchanged.
+It additionally verifies that the returned obligation matches the requested
+tenant, checkout reference, amount, and currency before exposing it to the
+checkout saga. Idempotency conflicts are not converted into successful replays.
+
+The checkout reconciler must continue to query the persisted payment ID and
+must not release inventory while payment status is pending or unknown.
+
+## Inventory capability requirements
+
+The checkout inventory port is supplied by the host integration; this
+repository currently contains no concrete Inventory capability adapter to
+enforce these requirements. Any host adapter must provide the following
+behavior before being used for production checkout:
+
+- `reserve` is idempotent by tenant + operation + key + canonical request
+  fingerprint and returns the same reservation reference on an identical replay.
+- Reusing a key for different sale, SKU, quantity, unit, or stock location
+  returns an explicit idempotency conflict.
+- `commit` and `release` are independently idempotent and mutually
+  consistent; a reservation cannot be committed after it has been released
+  or released after it has been committed without an explicit domain outcome.
+- A timeout or transport error is treated as ambiguous. The same operation is
+  retried with the same key/fingerprint or queried by its durable operation
+  reference; a new key must not be generated to escape uncertainty.
+- Reservation and operation lookups are tenant-authorized. A reservation ID
+  alone is never treated as authorization.
+- The capability returns durable references and normalized outcomes only;
+  Commerce must not persist Inventory's stock ledger or provider internals.
+
+## Recovery and persistence rules
+
+- Persist the returned reservation reference and payment ID before advancing
+  the checkout state.
+- If a response is lost after the capability commits, retry the same operation
+  and recover the original reference.
+- If payment succeeds but inventory commit is unavailable, keep the checkout
+  in `COMPENSATION_REQUIRED` and retry commit with the original key.
+- If payment is pending or unknown, do not release the reservation.
+- Keep all local reads and writes tenant-scoped. Never trust a caller-provided
+  tenant ID as authorization; derive it from trusted host context.
+- Do not add Inventory or Payment aggregates, provider state, or money-ledger
+  state to Commerce.
+
+## Required conformance tests
+
+Each concrete capability adapter should test: identical replay returns the
+same durable reference; key reuse with a changed fingerprint conflicts;
+concurrent identical requests create one operation; timeout-after-commit can
+be reconciled by replay/query; tenant isolation prevents cross-tenant lookup;
+and terminal commit/release transitions cannot contradict one another.
