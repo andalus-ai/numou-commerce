@@ -21,7 +21,7 @@ public interface CheckoutRepository {
 
     /**
      * Atomically claims a bounded batch for one recovery invocation. Implementations
-     * must skip rows with an unexpired claim and use database time supplied by caller.
+     * must skip rows with an unexpired claim and use the supplied lease timestamps consistently.
      */
     List<CheckoutSession> claimRecoverable(String tenantId, UUID claimToken,
             Instant now, Instant leaseUntil, int limit);
