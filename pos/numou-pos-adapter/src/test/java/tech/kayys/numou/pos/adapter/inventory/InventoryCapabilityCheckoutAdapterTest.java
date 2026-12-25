@@ -1,0 +1,89 @@
+package tech.kayys.numou.pos.adapter.inventory;
+
+import org.junit.jupiter.api.Test;
+import tech.kayys.numou.pos.application.port.out.CheckoutInventoryPort;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import static org.junit.jupiter.api.Assertions.*;
+
+class InventoryCapabilityCheckoutAdapterTest {
+    private static final String TENANT = "tenant-a";
+    private static final UUID CHECKOUT = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID SALE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static final UUID LINE = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+
+    @Test
+    void reserveResolvesSaleDemandAndPassesStableIdempotencyKey() {
+        var demand = new CheckoutInventoryDemandResolver.ReservationLine(
+                LINE, "inventory-item-1", "warehouse-1", new BigDecimal("2.00"), "EA");
+        final InventoryCheckoutClient.ReserveSaleRequest[] captured = new InventoryCheckoutClient.ReserveSaleRequest[1];
+        InventoryCheckoutClient client = new FakeClient() {
+            @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
+                captured[0] = request;
+                return new ReservationReceipt(TENANT, CHECKOUT, "reservation-aggregate-1");
+            }
+        };
+        CheckoutInventoryPort adapter = new InventoryCapabilityCheckoutAdapter(
+                (tenant, sale) -> {
+                    assertEquals(TENANT, tenant);
+                    assertEquals(SALE, sale);
+                    return List.of(demand);
+                }, client);
+
+        var result = adapter.reserve(TENANT, CHECKOUT, SALE, "pos:" + CHECKOUT + ":reserve");
+
+        assertEquals("reservation-aggregate-1", result.reference());
+        assertEquals("pos:" + CHECKOUT + ":reserve", captured[0].idempotencyKey());
+        assertEquals(demand, captured[0].lines().get(0));
+    }
+
+    @Test
+    void reserveRejectsEmptyDemandBeforeCallingInventory() {
+        final boolean[] called = {false};
+        InventoryCheckoutClient client = new FakeClient() {
+            @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
+                called[0] = true;
+                return new ReservationReceipt(TENANT, CHECKOUT, "reservation-1");
+            }
+        };
+        CheckoutInventoryPort adapter = new InventoryCapabilityCheckoutAdapter((tenant, sale) -> List.of(), client);
+        assertThrows(IllegalStateException.class, () -> adapter.reserve(TENANT, CHECKOUT, SALE, "stable-key"));
+        assertFalse(called[0]);
+    }
+
+    @Test
+    void reserveRejectsCrossTenantOrCheckoutReceipt() {
+        InventoryCheckoutClient client = new FakeClient() {
+            @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
+                return new ReservationReceipt("tenant-b", CHECKOUT, "reservation-1");
+            }
+        };
+        CheckoutInventoryPort adapter = new InventoryCapabilityCheckoutAdapter(
+                (tenant, sale) -> List.of(new CheckoutInventoryDemandResolver.ReservationLine(
+                        LINE, "item-1", "warehouse-1", BigDecimal.ONE, "EA")), client);
+        assertThrows(IllegalStateException.class, () -> adapter.reserve(TENANT, CHECKOUT, SALE, "stable-key"));
+    }
+
+    @Test
+    void commitAndReleaseForwardTheOriginalStableKeys() {
+        final String[] calls = new String[2];
+        InventoryCheckoutClient client = new FakeClient() {
+            @Override public void commit(String tenant, String ref, String key) { calls[0] = tenant + "|" + ref + "|" + key; }
+            @Override public void release(String tenant, String ref, String key) { calls[1] = tenant + "|" + ref + "|" + key; }
+        };
+        CheckoutInventoryPort adapter = new InventoryCapabilityCheckoutAdapter((tenant, sale) -> List.of(), client);
+        adapter.commit(TENANT, "reservation-1", "pos:checkout:commit-stock");
+        adapter.release(TENANT, "reservation-1", "pos:checkout:release-stock");
+        assertEquals("tenant-a|reservation-1|pos:checkout:commit-stock", calls[0]);
+        assertEquals("tenant-a|reservation-1|pos:checkout:release-stock", calls[1]);
+    }
+
+    private static class FakeClient implements InventoryCheckoutClient {
+        @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
+            return new ReservationReceipt(request.tenantId(), request.checkoutId(), "reservation-default");
+        }
+        @Override public void commit(String tenantId, String reservationReference, String idempotencyKey) { }
+        @Override public void release(String tenantId, String reservationReference, String idempotencyKey) { }
+    }
+}
