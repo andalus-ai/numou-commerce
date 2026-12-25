@@ -51,4 +51,35 @@ class PostgresCheckoutRepositoryTest {
         assertThrows(PostgresCheckoutRepository.OptimisticCheckoutConflictException.class,
                 () -> repository.update(reserved, 0));
     }
+    @Test void recoveryClaimsAreTenantScopedExclusiveAndExpire() {
+        Instant now = Instant.parse("2026-11-02T00:00:00Z");
+        UUID id = UUID.randomUUID();
+        CheckoutSession checkout = CheckoutSession.start(id, "tenant-a", UUID.randomUUID(),
+                Money.of(new BigDecimal("125.00"), "IDR"), now);
+        repository.create(checkout);
+        CheckoutSession reserved = checkout.reserveStock("reservation-1", now.plusSeconds(1));
+        repository.update(reserved, 0);
+        CheckoutSession paymentPending = reserved.attachPayment("payment-1", now.plusSeconds(2));
+        repository.update(paymentPending, 1);
+
+        UUID workerA = UUID.randomUUID();
+        UUID workerB = UUID.randomUUID();
+        assertEquals(1, repository.claimRecoverable("tenant-a", workerA, now.plusSeconds(3),
+                now.plusSeconds(30), 10).size());
+        assertTrue(repository.claimRecoverable("tenant-a", workerB, now.plusSeconds(3),
+                now.plusSeconds(30), 10).isEmpty());
+        assertTrue(repository.claimRecoverable("tenant-b", workerB, now.plusSeconds(3),
+                now.plusSeconds(30), 10).isEmpty());
+
+        repository.releaseRecoveryClaims("tenant-a", workerA);
+        assertEquals(1, repository.claimRecoverable("tenant-a", workerB, now.plusSeconds(4),
+                now.plusSeconds(34), 10).size());
+
+        UUID workerC = UUID.randomUUID();
+        assertEquals(1, repository.claimRecoverable("tenant-a", workerC, now.plusSeconds(40),
+                now.plusSeconds(70), 10).size());
+        repository.releaseRecoveryClaims("tenant-a", workerB);
+        repository.releaseRecoveryClaims("tenant-a", workerC);
+    }
+
 }
