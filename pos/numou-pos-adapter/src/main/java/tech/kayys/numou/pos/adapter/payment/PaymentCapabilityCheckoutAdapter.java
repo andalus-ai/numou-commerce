@@ -26,6 +26,16 @@ public final class PaymentCapabilityCheckoutAdapter implements CheckoutPaymentPo
                     request.tenantId(), request.idempotencyKey(), request.checkoutReference(),
                     request.amount(), request.currency(), request.description(),
                     Map.of("capability", "pos", "checkoutReference", request.checkoutReference())));
+            // A replay must resolve to the exact business operation originally requested.
+            // Do not accept a payment row returned for a different checkout even if its
+            // amount and tenant happen to match.
+            if (!payment.tenantId().equals(request.tenantId())
+                    || !payment.callerReference().equals(request.checkoutReference())
+                    || payment.amount().compareTo(request.amount()) != 0
+                    || !payment.currency().equals(request.currency())) {
+                throw new IllegalStateException(
+                        "Payment capability returned an obligation that does not match the checkout request");
+            }
             return map(payment);
         } catch (PaymentApplicationPort.PaymentOperationRejectedException rejected) {
             throw new PaymentRejectedException("Payment capability rejected checkout obligation", rejected);
