@@ -1,6 +1,7 @@
 package tech.kayys.numou.pos.application.port.out;
 
 import tech.kayys.numou.pos.domain.CheckoutSession;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,7 +9,8 @@ import java.util.UUID;
 /**
  * Tenant-scoped persistence boundary for the POS checkout saga state.
  * Updates use optimistic version checks; implementations must not silently
- * accept stale writes.
+ * accept stale writes. Recovery claims are short-lived coordination leases;
+ * domain state remains authoritative.
  */
 public interface CheckoutRepository {
     Optional<CheckoutSession> find(String tenantId, UUID checkoutId);
@@ -17,6 +19,13 @@ public interface CheckoutRepository {
 
     CheckoutSession update(CheckoutSession checkout, long expectedVersion);
 
-    /** Returns a bounded, tenant-scoped batch of sessions eligible for reconciliation. */
-    List<CheckoutSession> findRecoverable(String tenantId, int limit);
+    /**
+     * Atomically claims a bounded batch for one recovery invocation. Implementations
+     * must skip rows with an unexpired claim and use database time supplied by caller.
+     */
+    List<CheckoutSession> claimRecoverable(String tenantId, UUID claimToken,
+            Instant now, Instant leaseUntil, int limit);
+
+    /** Releases only claims owned by the supplied invocation token. */
+    void releaseRecoveryClaims(String tenantId, UUID claimToken);
 }
