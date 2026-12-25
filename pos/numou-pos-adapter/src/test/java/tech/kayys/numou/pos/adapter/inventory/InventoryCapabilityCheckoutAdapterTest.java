@@ -79,6 +79,35 @@ class InventoryCapabilityCheckoutAdapterTest {
         assertEquals("tenant-a|reservation-1|pos:checkout:release-stock", calls[1]);
     }
 
+    @Test
+    void ambiguousReserveRetryReusesTheSameIdempotencyKeyAndDemand() {
+        final int[] attempts = {0};
+        final String[] keys = new String[2];
+        final int[] demandSizes = new int[2];
+        InventoryCheckoutClient client = new FakeClient() {
+            @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
+                keys[attempts[0]] = request.idempotencyKey();
+                demandSizes[attempts[0]] = request.lines().size();
+                attempts[0]++;
+                if (attempts[0] == 1) throw new IllegalStateException("response lost after Inventory commit");
+                return new ReservationReceipt(TENANT, CHECKOUT, "reservation-recovered");
+            }
+        };
+        CheckoutInventoryPort adapter = new InventoryCapabilityCheckoutAdapter(
+                (tenant, sale) -> List.of(new CheckoutInventoryDemandResolver.ReservationLine(
+                        LINE, "item-1", "warehouse-1", BigDecimal.ONE, "EA")), client);
+
+        assertThrows(IllegalStateException.class,
+                () -> adapter.reserve(TENANT, CHECKOUT, SALE, "pos:" + CHECKOUT + ":reserve"));
+        var recovered = adapter.reserve(TENANT, CHECKOUT, SALE, "pos:" + CHECKOUT + ":reserve");
+
+        assertEquals("reservation-recovered", recovered.reference());
+        assertEquals(2, attempts[0]);
+        assertEquals(keys[0], keys[1]);
+        assertEquals("pos:" + CHECKOUT + ":reserve", keys[0]);
+        assertEquals(demandSizes[0], demandSizes[1]);
+    }
+
     private static class FakeClient implements InventoryCheckoutClient {
         @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
             return new ReservationReceipt(request.tenantId(), request.checkoutId(), "reservation-default");
