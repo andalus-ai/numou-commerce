@@ -39,11 +39,6 @@ public interface CheckoutPaymentPort {
         FAILED, CANCELLED, EXPIRED, UNKNOWN
     }
 
-    final class PaymentOperationRejectedException extends RuntimeException {
-        public PaymentOperationRejectedException(String message) { super(message); }
-        public PaymentOperationRejectedException(String message, Throwable cause) { super(message, cause); }
-    }
-
     private static String required(String value, String name) {
         Objects.requireNonNull(value, name + " is required");
         String normalized = value.trim();
