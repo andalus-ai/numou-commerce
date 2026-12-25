@@ -24,6 +24,10 @@ This catalog is the ownership index for `numou-commerce`. The root Maven reactor
 - Marketplace is developed in `andalus-ai/numou-marketplace`; Crowdsource is developed in `andalus-ai/numou-crowdsource`. Do not reintroduce either as an active child module here.
 - Identity/Party, Document, Inventory, Payment, Finance and Workflow are external Numou capabilities. Reference their stable IDs/contracts; do not copy their aggregates or tables.
 
+## POS checkout integration contract
+
+POS checkout composes the external Inventory and Payment capabilities through ports; it does not own their operation state. Read [`pos-checkout-capability-contract.md`](pos-checkout-capability-contract.md) before implementing or changing a checkout capability adapter. The contract defines stable operation keys, request-fingerprint conflict behavior, ambiguous-timeout recovery, and required conformance tests. The Payment API already exposes tenant-scoped idempotency and semantic-conflict behavior; Inventory host adapters must satisfy the documented requirements before production use.
+
 ## Module structure
 
 Where applicable, keep the dependency direction:
