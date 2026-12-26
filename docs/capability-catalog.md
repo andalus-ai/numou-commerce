@@ -11,7 +11,7 @@ This catalog is the ownership index for `numou-commerce`. The root Maven reactor
 | Pricing | Commerce price lists, entries, context-aware price resolution and price result contracts | Finance billing/accounting price calculations, invoice posting, payment settlement |
 | Promotion | Promotion definitions/rules, eligibility evaluation, benefit composition and stacking policies | Price-list ownership, payment capture, finance ledger, inventory reservation |
 | Affiliate | Partner programs, membership, referrals, attribution, commissions, settlement instructions and durable affiliate integration events | Party identity, finance ledger truth, payment rails, generic workflow engine |
-| POS | Register/shift and sale lifecycle, sale command idempotency, POS checkout orchestration, POS outbox/inbox and operational replay | Payment provider internals, inventory master/stock ownership, accounting ledger |
+| POS | Register/shift and sale lifecycle, accepted sale-line price snapshots and optional price provenance, sale command idempotency, POS checkout orchestration, POS outbox/inbox and operational replay | Payment provider internals, inventory master/stock ownership, accounting ledger |
 | Kiosk | Kiosk device/session lifecycle and self-service interaction orchestration | POS sale invariants, payment provider internals, product/offering master |
 | Omnichannel | Optional channel coordination, channel state synchronization and payload delivery | Reimplementation of Offering, Pricing, Promotion, POS, Marketplace, or fulfillment domain rules |
 
@@ -23,6 +23,24 @@ This catalog is the ownership index for `numou-commerce`. The root Maven reactor
 - Affiliate owns attribution and commission business rules. Finance remains authoritative for money, ledger postings, payables, settlement execution and payouts; Affiliate integrates through versioned Finance ports/events.
 - Marketplace is developed in `andalus-ai/numou-marketplace`; Crowdsource is developed in `andalus-ai/numou-crowdsource`. Do not reintroduce either as an active child module here.
 - Identity/Party, Document, Inventory, Payment, Finance and Workflow are external Numou capabilities. Reference their stable IDs/contracts; do not copy their aggregates or tables.
+
+## POS sale price provenance
+
+POS sale lines retain the accepted unit price and may preserve a neutral
+provenance snapshot: an optional opaque price-list reference, base unit price,
+and ordered unit-price adjustments. Each adjustment records whether it came
+from a Pricing adjustment or Promotion and carries the source capability's
+opaque reference. The breakdown must reconcile to the accepted
+`SaleLine.unitPrice` in the same currency.
+
+This is evidence, not executable pricing policy. POS does not resolve price
+lists, re-evaluate promotions, or import Pricing/Promotion domain types.
+Legacy/manual lines may omit provenance, and a price-list reference may be
+absent when the accepted price did not come from a price list. Tax breakdowns
+are deliberately not modeled until an authoritative tax contract defines
+allocation and rounding semantics.
+
+See [POS sale price provenance](pos-sale-price-provenance.md) for details.
 
 ## POS checkout integration contract
 

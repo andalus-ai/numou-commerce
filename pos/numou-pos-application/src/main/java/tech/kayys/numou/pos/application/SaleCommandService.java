@@ -60,12 +60,26 @@ public final class SaleCommandService {
     public VersionedSale addLine(SaleCommandContext context, String idempotencyKey,
             UUID saleId, long expectedVersion, SaleLine line) {
         Objects.requireNonNull(line, "line cannot be null");
-        String fingerprint = fingerprint("add-line", saleId.toString(), Long.toString(expectedVersion),
+        java.util.List<String> fingerprintParts = new java.util.ArrayList<>(java.util.List.of(
+                "add-line", saleId.toString(), Long.toString(expectedVersion),
                 line.id().toString(), line.itemReference(), line.displayName(),
                 line.sku() == null ? "" : line.sku(),
                 line.quantity().stripTrailingZeros().toPlainString(), line.unitOfMeasure(),
                 line.unitPrice().amount().stripTrailingZeros().toPlainString(), line.unitPrice().currency(),
-                line.productOfferingReference() == null ? "" : line.productOfferingReference());
+                line.productOfferingReference() == null ? "" : line.productOfferingReference()));
+        if (line.priceProvenance() != null) {
+            fingerprintParts.add("price-provenance");
+            fingerprintParts.add(line.priceProvenance().priceListReference());
+            fingerprintParts.add(line.priceProvenance().baseUnitPrice().amount().stripTrailingZeros().toPlainString());
+            fingerprintParts.add(line.priceProvenance().baseUnitPrice().currency());
+            for (var adjustment : line.priceProvenance().adjustments()) {
+                fingerprintParts.add(adjustment.kind().name());
+                fingerprintParts.add(adjustment.sourceReference());
+                fingerprintParts.add(adjustment.amount().amount().stripTrailingZeros().toPlainString());
+                fingerprintParts.add(adjustment.amount().currency());
+            }
+        }
+        String fingerprint = fingerprint(fingerprintParts.toArray(String[]::new));
         return execute(context, idempotencyKey, "sale.add-line", fingerprint, () -> {
             VersionedSale current = load(context, saleId);
             requireOpenShift(context, current.sale());

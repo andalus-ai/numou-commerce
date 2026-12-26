@@ -63,6 +63,38 @@ class SaleTest {
     }
 
     @Test
+    void priceProvenanceReconcilesBasePriceAndPromotionAdjustments() {
+        SaleLinePriceProvenance provenance = new SaleLinePriceProvenance("retail-2026",
+                Money.of(new BigDecimal("15000"), "IDR"),
+                java.util.List.of(new SaleLinePriceAdjustment(
+                        SaleLinePriceAdjustment.Kind.PROMOTION, "promo-10",
+                        Money.of(new BigDecimal("-1500"), "IDR"))));
+        SaleLine line = new SaleLine(UUID.randomUUID(), "coffee", "Coffee", "COF",
+                BigDecimal.ONE, "each", Money.of(new BigDecimal("13500"), "IDR"),
+                "offering-coffee", provenance);
+        assertEquals(new BigDecimal("13500"), line.priceProvenance().finalUnitPrice().amount());
+        assertEquals("retail-2026", line.priceProvenance().priceListReference());
+        assertEquals("promo-10", line.priceProvenance().adjustments().getFirst().sourceReference());
+    }
+
+    @Test
+    void priceProvenanceRejectsMismatchedTotalsAndCurrencies() {
+        SaleLinePriceProvenance mismatch = new SaleLinePriceProvenance("retail-2026",
+                Money.of(new BigDecimal("15000"), "IDR"),
+                java.util.List.of(new SaleLinePriceAdjustment(
+                        SaleLinePriceAdjustment.Kind.PROMOTION, "promo-10",
+                        Money.of(new BigDecimal("-1000"), "IDR"))));
+        assertThrows(IllegalArgumentException.class, () -> new SaleLine(UUID.randomUUID(),
+                "coffee", "Coffee", null, BigDecimal.ONE, "each",
+                Money.of(new BigDecimal("13500"), "IDR"), null, mismatch));
+        assertThrows(IllegalArgumentException.class, () -> new SaleLinePriceProvenance("retail-2026",
+                Money.of(new BigDecimal("15000"), "IDR"),
+                java.util.List.of(new SaleLinePriceAdjustment(
+                        SaleLinePriceAdjustment.Kind.PROMOTION, "promo-usd",
+                        Money.of(new BigDecimal("-1"), "USD")))));
+    }
+
+    @Test
     void completingRequiresLinesAndLocksFurtherMutation() {
         Sale empty = openSale();
         assertThrows(IllegalStateException.class,
