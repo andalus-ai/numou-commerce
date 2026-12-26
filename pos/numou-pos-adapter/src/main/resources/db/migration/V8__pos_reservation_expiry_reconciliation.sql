@@ -16,3 +16,7 @@ CREATE INDEX ix_pos_checkout_reconciliation
         'PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID',
         'COMPENSATION_REQUIRED', 'RESERVATION_AT_RISK'
     );
+
+CREATE INDEX ix_pos_checkout_manual_review
+    ON pos_checkout_session (tenant_id, updated_at, checkout_id)
+    WHERE status = 'MANUAL_REVIEW_REQUIRED';
