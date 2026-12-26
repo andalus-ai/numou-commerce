@@ -11,7 +11,7 @@ This catalog is the ownership index for `numou-commerce`. The root Maven reactor
 | Pricing | Commerce price lists, entries, context-aware price resolution and price result contracts | Finance billing/accounting price calculations, invoice posting, payment settlement |
 | Promotion | Promotion definitions/rules, eligibility evaluation, benefit composition and stacking policies | Price-list ownership, payment capture, finance ledger, inventory reservation |
 | Affiliate | Partner programs, membership, referrals, attribution, commissions, settlement instructions and durable affiliate integration events | Party identity, finance ledger truth, payment rails, generic workflow engine |
-| POS | Register/shift and sale lifecycle, sale command idempotency, POS checkout orchestration, POS outbox/inbox and operational replay | Payment provider internals, inventory master/stock ownership, accounting ledger |
+| POS | Register/shift and sale lifecycle, accepted sale-line price snapshots and optional price provenance, sale command idempotency, POS checkout orchestration, POS outbox/inbox and operational replay | Payment provider internals, inventory master/stock ownership, accounting ledger |
 | Kiosk | Kiosk device/session lifecycle and self-service interaction orchestration | POS sale invariants, payment provider internals, product/offering master |
 | Omnichannel | Optional channel coordination, channel state synchronization and payload delivery | Reimplementation of Offering, Pricing, Promotion, POS, Marketplace, or fulfillment domain rules |
 
