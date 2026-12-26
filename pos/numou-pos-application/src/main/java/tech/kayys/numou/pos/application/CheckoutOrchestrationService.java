@@ -139,7 +139,9 @@ public final class CheckoutOrchestrationService {
         }
 
         if (p.status() == Status.FAILED || p.status() == Status.CANCELLED || p.status() == Status.EXPIRED) {
-            if (reservationStatus == CheckoutInventoryPort.ReservationStatus.COMMITTED) {
+            if (s.status() == CheckoutSession.Status.PAID
+                    || s.status() == CheckoutSession.Status.COMPENSATION_REQUIRED
+                    || reservationStatus == CheckoutInventoryPort.ReservationStatus.COMMITTED) {
                 return updateOrReload(tenant, s, s.requireManualReview(clock.instant()));
             }
             if (reservationStatus == CheckoutInventoryPort.ReservationStatus.ACTIVE
