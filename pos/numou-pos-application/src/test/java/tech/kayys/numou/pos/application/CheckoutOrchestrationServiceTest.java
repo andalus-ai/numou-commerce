@@ -68,6 +68,23 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(2, f.sessions.get(CHECKOUT).version());
     }
 
+    @Test void retryKeepsAcceptedCheckoutPriceWhenSaleOrCurrentPricingChanges() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
+        CheckoutSession first = f.service.start(TENANT, CHECKOUT, SALE_ID);
+
+        // Simulate a later catalog/price-list change and even loss of the sale read model.
+        f.quote = Money.of(new BigDecimal("999.00"), Currency.of("IDR"));
+        f.sale = null;
+
+        CheckoutSession retried = f.service.start(TENANT, CHECKOUT, SALE_ID);
+
+        assertEquals(first.amount(), retried.amount());
+        assertEquals(total, retried.amount());
+        assertEquals(1, f.quoteCalls, "an existing checkout must not be repriced");
+        assertEquals(1, f.reserveCalls);
+        assertEquals(1, f.createPaymentCalls);
+    }
+
     @Test void checkoutRejectsMissingOrNonOpenSaleBeforeReservingStock() {
         Fixture missing = new Fixture(CheckoutPaymentPort.Status.PENDING);
         missing.sale = null;
