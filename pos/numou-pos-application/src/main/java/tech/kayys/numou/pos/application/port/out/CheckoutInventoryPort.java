@@ -14,11 +14,20 @@ import java.util.UUID;
 public interface CheckoutInventoryPort {
     Reservation reserve(String tenantId, UUID checkoutId, UUID saleId, String idempotencyKey);
 
+    /** Reads authoritative reservation state; POS never infers expiry from its own clock. */
+    ReservationSnapshot inspect(String tenantId, String reservationReference);
+
     /** Atomically consumes the reservation through Inventory's stock-issue operation. */
     void commit(String tenantId, String reservationReference, String idempotencyKey);
 
     /** Releases an active reservation; repeated identical releases are safe. */
     void release(String tenantId, String reservationReference, String idempotencyKey);
+
+    enum ReservationStatus { ACTIVE, COMMITTED, RELEASED, EXPIRED, UNKNOWN }
+
+    record ReservationSnapshot(ReservationStatus status) {
+        public ReservationSnapshot { java.util.Objects.requireNonNull(status, "status"); }
+    }
 
     record Reservation(String reference) {
         public Reservation {

@@ -64,5 +64,12 @@ public final class CheckoutRecoveryService {
         }
     }
 
+    /** Returns an operator queue; these checkouts are intentionally not auto-reconciled. */
+    public java.util.List<CheckoutSession> findManualReviewRequired(String tenantId, int limit) {
+        if (tenantId == null || tenantId.isBlank()) throw new IllegalArgumentException("tenantId is required");
+        if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
+        return repository.findManualReviewRequired(tenantId.trim(), limit);
+    }
+
     public record RecoveryReport(int attempted, int completed, int cancelled, int pending, int errors) { }
 }

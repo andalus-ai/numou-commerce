@@ -43,7 +43,7 @@ public class PostgresCheckoutRepository implements CheckoutRepository {
 
         String sql = "WITH candidates AS ("
                 + " SELECT tenant_id, checkout_id FROM pos_checkout_session"
-                + " WHERE tenant_id = ? AND status IN ('PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'COMPENSATION_REQUIRED')"
+                + " WHERE tenant_id = ? AND status IN ('PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'COMPENSATION_REQUIRED', 'RESERVATION_AT_RISK')"
                 + " AND (recovery_claim_until IS NULL OR recovery_claim_until <= ?)"
                 + " ORDER BY updated_at ASC, checkout_id ASC LIMIT ?"
                 + " FOR UPDATE SKIP LOCKED"
@@ -72,6 +72,25 @@ public class PostgresCheckoutRepository implements CheckoutRepository {
             }
         } catch (SQLException e) {
             throw new CheckoutStorageException("Unable to claim recoverable checkouts", e);
+        }
+    }
+
+    @Override
+    public java.util.List<CheckoutSession> findManualReviewRequired(String tenantId, int limit) {
+        if (tenantId == null || tenantId.isBlank()) throw new IllegalArgumentException("tenantId is required");
+        if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
+        String sql = "SELECT * FROM pos_checkout_session WHERE tenant_id = ? AND status = 'MANUAL_REVIEW_REQUIRED'"
+                + " ORDER BY updated_at ASC, checkout_id ASC LIMIT ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, tenantId.trim());
+            ps.setInt(2, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.util.List<CheckoutSession> sessions = new java.util.ArrayList<>();
+                while (rs.next()) sessions.add(read(rs));
+                return java.util.List.copyOf(sessions);
+            }
+        } catch (SQLException e) {
+            throw new CheckoutStorageException("Unable to list checkouts requiring manual review", e);
         }
     }
 

@@ -26,6 +26,9 @@ public interface CheckoutRepository {
     List<CheckoutSession> claimRecoverable(String tenantId, UUID claimToken,
             Instant now, Instant leaseUntil, int limit);
 
+    /** Lists operator-actionable checkouts without placing them back in automatic recovery. */
+    List<CheckoutSession> findManualReviewRequired(String tenantId, int limit);
+
     /** Releases only claims owned by the supplied invocation token. */
     void releaseRecoveryClaims(String tenantId, UUID claimToken);
 }
