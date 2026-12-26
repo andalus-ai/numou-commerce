@@ -65,6 +65,20 @@ class InventoryCapabilityCheckoutAdapterTest {
     }
 
     @Test
+    void inspectReturnsAuthoritativeReservationState() {
+        InventoryCheckoutClient client = new FakeClient() {
+            @Override public ReservationStatusSnapshot inspect(String tenant, String reference) {
+                assertEquals(TENANT, tenant);
+                assertEquals("reservation-aggregate-1", reference);
+                return new ReservationStatusSnapshot(ReservationStatus.EXPIRED);
+            }
+        };
+        CheckoutInventoryPort adapter = adapter((tenant, sale) -> List.of(), client);
+        assertEquals(CheckoutInventoryPort.ReservationStatus.EXPIRED,
+                adapter.inspect(TENANT, "reservation-aggregate-1").status());
+    }
+
+    @Test
     void commitAndReleaseForwardTheOriginalStableKeys() {
         final String[] calls = new String[2];
         InventoryCheckoutClient client = new FakeClient() {
@@ -127,6 +141,7 @@ class InventoryCapabilityCheckoutAdapterTest {
         @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
             return receipt(request.tenantId(), request.checkoutId(), request.saleId());
         }
+        @Override public ReservationStatusSnapshot inspect(String tenantId, String reservationReference) { return new ReservationStatusSnapshot(ReservationStatus.ACTIVE); }
         @Override public void commit(String tenantId, String reservationReference, String idempotencyKey) { }
         @Override public void release(String tenantId, String reservationReference, String idempotencyKey) { }
     }
