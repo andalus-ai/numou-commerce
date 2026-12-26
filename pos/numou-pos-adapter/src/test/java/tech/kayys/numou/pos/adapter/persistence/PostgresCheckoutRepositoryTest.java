@@ -82,4 +82,21 @@ class PostgresCheckoutRepositoryTest {
         repository.releaseRecoveryClaims("tenant-a", workerC);
     }
 
+    @Test void persistsReservationAtRiskAndManualReviewStates() {
+        Instant now = Instant.parse("2026-11-02T00:00:00Z");
+        UUID id = UUID.randomUUID();
+        CheckoutSession checkout = CheckoutSession.start(id, "tenant-a", UUID.randomUUID(),
+                Money.of(new BigDecimal("125.00"), "IDR"), now);
+        repository.create(checkout);
+        CheckoutSession reserved = repository.update(checkout.reserveStock("reservation-1", now.plusSeconds(1)), 0);
+        CheckoutSession payment = repository.update(reserved.attachPayment("payment-1", now.plusSeconds(2)), 1);
+        CheckoutSession atRisk = repository.update(payment.markReservationAtRisk(now.plusSeconds(3)), 2);
+        assertEquals(CheckoutSession.Status.RESERVATION_AT_RISK,
+                repository.find("tenant-a", id).orElseThrow().status());
+        CheckoutSession review = repository.update(atRisk.requireManualReview(now.plusSeconds(4)), 3);
+        assertEquals(CheckoutSession.Status.MANUAL_REVIEW_REQUIRED,
+                repository.find("tenant-a", id).orElseThrow().status());
+        assertEquals(4, review.version());
+    }
+
 }
