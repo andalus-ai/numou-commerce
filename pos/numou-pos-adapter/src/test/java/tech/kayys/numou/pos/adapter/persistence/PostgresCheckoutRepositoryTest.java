@@ -96,6 +96,8 @@ class PostgresCheckoutRepositoryTest {
         CheckoutSession review = repository.update(atRisk.requireManualReview(now.plusSeconds(4)), 3);
         assertEquals(CheckoutSession.Status.MANUAL_REVIEW_REQUIRED,
                 repository.find("tenant-a", id).orElseThrow().status());
+        assertEquals(1, repository.findManualReviewRequired("tenant-a", 10).size());
+        assertTrue(repository.findManualReviewRequired("tenant-b", 10).isEmpty());
         assertEquals(4, review.version());
     }
 
