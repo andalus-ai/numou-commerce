@@ -102,6 +102,10 @@ behavior before being used for production checkout:
 - If payment succeeds but inventory commit is unavailable, keep the checkout
   in `COMPENSATION_REQUIRED` and retry commit with the original key.
 - If payment is pending or unknown, do not release the reservation.
+- Reconcile payment against Inventory's tenant-authorized reservation status. If payment is pending/unknown and the reservation has expired or been released, mark the checkout `RESERVATION_AT_RISK` and continue polling payment without releasing or committing stock.
+- If payment succeeds while the reservation is active, commit it with the original idempotency key. If Inventory reports it is already committed, complete locally without issuing stock again.
+- If payment succeeds but Inventory reports the reservation expired/released, or payment fails after Inventory reports stock committed, move to `MANUAL_REVIEW_REQUIRED`; stop automatic retries and require an explicit operational/financial resolution.
+- `MANUAL_REVIEW_REQUIRED` is deliberately excluded from automated recovery claims. POS does not invent a replacement reservation, auto-charge again, or issue a refund; Inventory and Finance remain authoritative for those actions.
 - Keep all local reads and writes tenant-scoped. Never trust a caller-provided
   tenant ID as authorization; derive it from trusted host context.
 - Recovery workers claim a bounded tenant-scoped batch with an expiring lease. PostgreSQL uses `FOR UPDATE SKIP LOCKED` so concurrent workers do not select the same unexpired claim; abandoned claims become eligible after expiry.
