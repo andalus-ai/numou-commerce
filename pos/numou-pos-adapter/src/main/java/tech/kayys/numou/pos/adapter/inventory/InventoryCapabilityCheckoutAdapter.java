@@ -40,6 +40,15 @@ public final class InventoryCapabilityCheckoutAdapter implements CheckoutInvento
     }
 
     @Override
+    public ReservationSnapshot inspect(String tenantId, String reservationReference) {
+        InventoryCheckoutClient.ReservationStatusSnapshot snapshot = Objects.requireNonNull(
+                inventory.inspect(required(tenantId, "tenantId"),
+                        required(reservationReference, "reservationReference")),
+                "Inventory capability returned no reservation status");
+        return new ReservationSnapshot(CheckoutInventoryPort.ReservationStatus.valueOf(snapshot.status().name()));
+    }
+
+    @Override
     public void commit(String tenantId, String reservationReference, String idempotencyKey) {
         inventory.commit(required(tenantId, "tenantId"),
                 required(reservationReference, "reservationReference"),
