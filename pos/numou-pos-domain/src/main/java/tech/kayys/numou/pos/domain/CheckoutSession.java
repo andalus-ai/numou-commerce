@@ -37,7 +37,7 @@ public record CheckoutSession(UUID id, String tenantId, UUID saleId, Money amoun
         return next(Status.PAYMENT_UNKNOWN, reservationReference, paymentId, now);
     }
     public CheckoutSession markPaid(Instant now) {
-        if (status != Status.PAYMENT_PENDING && status != Status.PAYMENT_UNKNOWN) throw new IllegalStateException("invalid payment transition");
+        if (status != Status.PAYMENT_PENDING && status != Status.PAYMENT_UNKNOWN && status != Status.RESERVATION_AT_RISK) throw new IllegalStateException("invalid payment transition");
         return next(Status.PAID, reservationReference, paymentId, now);
     }
     /** Records that payment is confirmed but inventory finalization must be retried. */
@@ -68,7 +68,7 @@ public record CheckoutSession(UUID id, String tenantId, UUID saleId, Money amoun
         return next(Status.COMPLETED, reservationReference, paymentId, now);
     }
     public CheckoutSession cancel(Instant now) {
-        if (status != Status.PAYMENT_PENDING && status != Status.PAYMENT_UNKNOWN) throw new IllegalStateException("invalid cancellation transition");
+        if (status != Status.PAYMENT_PENDING && status != Status.PAYMENT_UNKNOWN && status != Status.RESERVATION_AT_RISK) throw new IllegalStateException("invalid cancellation transition");
         return next(Status.CANCELLED, reservationReference, paymentId, now);
     }
     private CheckoutSession next(Status s, String r, String p, Instant now) {
