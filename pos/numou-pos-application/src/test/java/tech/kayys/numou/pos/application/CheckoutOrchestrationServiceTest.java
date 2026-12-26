@@ -137,9 +137,30 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(0, report.errors());
     }
 
+    @Test void recoveryWorkerSkipsAnAlreadyClaimedCheckoutAndRetriesAfterLeaseRelease() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        UUID firstWorker = UUID.randomUUID();
+        f.repository.claimRecoverable(TENANT, firstWorker, NOW, NOW.plusSeconds(60), 10);
+
+        CheckoutRecoveryService worker = new CheckoutRecoveryService(f.repository, f.service,
+                Clock.fixed(NOW, ZoneOffset.UTC), java.time.Duration.ofSeconds(60));
+        CheckoutRecoveryService.RecoveryReport skipped = worker.recoverTenant(TENANT, 10);
+        assertEquals(0, skipped.attempted());
+        assertEquals(0, f.commitCalls);
+
+        f.repository.releaseRecoveryClaims(TENANT, firstWorker);
+        CheckoutRecoveryService.RecoveryReport recovered = worker.recoverTenant(TENANT, 10);
+        assertEquals(1, recovered.attempted());
+        assertEquals(1, recovered.completed());
+        assertEquals(1, f.commitCalls);
+    }
+
     private final class Fixture {
         final Map<UUID, CheckoutSession> sessions = new HashMap<>();
+        final Map<UUID, RecoveryClaim> claims = new HashMap<>();
         final CheckoutRepository repository;
+        record RecoveryClaim(UUID token, Instant until) {}
         int reserveCalls, commitCalls, releaseCalls, createPaymentCalls, quoteCalls;
         boolean failNextCommit;
         boolean raceCreateOnce;
@@ -155,13 +176,19 @@ class CheckoutOrchestrationServiceTest {
                 public Optional<CheckoutSession> find(String tenant, UUID id) {
                     return Optional.ofNullable(sessions.get(id)).filter(s -> s.tenantId().equals(tenant));
                 }
-                public List<CheckoutSession> findRecoverable(String tenant, int limit) {
+                public List<CheckoutSession> claimRecoverable(String tenant, UUID token, Instant now,
+                        Instant leaseUntil, int limit) {
                     return sessions.values().stream().filter(s -> s.tenantId().equals(tenant))
                             .filter(s -> s.status() == CheckoutSession.Status.PAYMENT_PENDING
                                     || s.status() == CheckoutSession.Status.PAYMENT_UNKNOWN
                                     || s.status() == CheckoutSession.Status.PAID
                                     || s.status() == CheckoutSession.Status.COMPENSATION_REQUIRED)
-                            .limit(limit).toList();
+                            .filter(s -> !claims.containsKey(s.id()) || !claims.get(s.id()).until().isAfter(now))
+                            .limit(limit).peek(s -> claims.put(s.id(), new RecoveryClaim(token, leaseUntil))).toList();
+                }
+                public void releaseRecoveryClaims(String tenant, UUID token) {
+                    claims.entrySet().removeIf(entry -> entry.getValue().token().equals(token)
+                            && sessions.get(entry.getKey()).tenantId().equals(tenant));
                 }
                 public CheckoutSession create(CheckoutSession s) {
                     if (sessions.putIfAbsent(s.id(), s) != null) throw new IllegalStateException("duplicate");

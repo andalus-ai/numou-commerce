@@ -79,6 +79,8 @@ behavior before being used for production checkout:
 - If payment is pending or unknown, do not release the reservation.
 - Keep all local reads and writes tenant-scoped. Never trust a caller-provided
   tenant ID as authorization; derive it from trusted host context.
+- Recovery workers claim a bounded tenant-scoped batch with an expiring lease. PostgreSQL uses `FOR UPDATE SKIP LOCKED` so concurrent workers do not select the same unexpired claim; abandoned claims become eligible after expiry.
+- A recovery lease is coordination, not a domain lock or proof of external completion. Keep stable capability idempotency keys and optimistic checkout version checks as the correctness boundary. Release claims after normal processing; process crashes rely on lease expiry.
 - Do not add Inventory or Payment aggregates, provider state, or money-ledger
   state to Commerce.
 
