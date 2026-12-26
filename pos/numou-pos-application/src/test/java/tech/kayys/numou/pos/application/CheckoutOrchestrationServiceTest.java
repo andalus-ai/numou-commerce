@@ -19,7 +19,6 @@ class CheckoutOrchestrationServiceTest {
     private static final UUID CHECKOUT = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static final UUID SALE_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private static final Instant NOW = Instant.parse("2026-11-02T00:00:00Z");
-    private CheckoutInventoryPort.ReservationStatus reservationStatus = CheckoutInventoryPort.ReservationStatus.ACTIVE;
     private final Money total = Money.of(new BigDecimal("125.00"), Currency.of("IDR"));
 
     private Sale openSale() {
@@ -233,6 +232,7 @@ class CheckoutOrchestrationServiceTest {
         boolean raceCreateOnce;
         boolean commitThenThrowOnce;
         CheckoutPaymentPort.Status paymentStatus;
+        CheckoutInventoryPort.ReservationStatus reservationStatus = CheckoutInventoryPort.ReservationStatus.ACTIVE;
         Sale sale = openSale();
         Money quote = total;
         final CheckoutOrchestrationService service;
