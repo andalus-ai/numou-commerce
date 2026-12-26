@@ -8,11 +8,12 @@ import java.util.Objects;
 public record SaleLinePriceProvenance(String priceListReference, Money baseUnitPrice,
         List<SaleLinePriceAdjustment> adjustments) {
     public SaleLinePriceProvenance {
-        Objects.requireNonNull(priceListReference, "priceListReference cannot be null");
         Objects.requireNonNull(baseUnitPrice, "baseUnitPrice cannot be null");
         Objects.requireNonNull(adjustments, "adjustments cannot be null");
-        priceListReference = priceListReference.trim();
-        if (priceListReference.isEmpty()) throw new IllegalArgumentException("priceListReference cannot be blank");
+        if (priceListReference != null) {
+            priceListReference = priceListReference.trim();
+            if (priceListReference.isEmpty()) priceListReference = null;
+        }
         if (baseUnitPrice.isNegative()) throw new IllegalArgumentException("baseUnitPrice cannot be negative");
         adjustments = List.copyOf(adjustments);
         Money calculated = baseUnitPrice;
