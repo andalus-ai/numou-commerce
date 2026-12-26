@@ -76,6 +76,25 @@ public class PostgresCheckoutRepository implements CheckoutRepository {
     }
 
     @Override
+    public java.util.List<CheckoutSession> findManualReviewRequired(String tenantId, int limit) {
+        if (tenantId == null || tenantId.isBlank()) throw new IllegalArgumentException("tenantId is required");
+        if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
+        String sql = "SELECT * FROM pos_checkout_session WHERE tenant_id = ? AND status = 'MANUAL_REVIEW_REQUIRED'"
+                + " ORDER BY updated_at ASC, checkout_id ASC LIMIT ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, tenantId.trim());
+            ps.setInt(2, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.util.List<CheckoutSession> sessions = new java.util.ArrayList<>();
+                while (rs.next()) sessions.add(read(rs));
+                return java.util.List.copyOf(sessions);
+            }
+        } catch (SQLException e) {
+            throw new CheckoutStorageException("Unable to list checkouts requiring manual review", e);
+        }
+    }
+
+    @Override
     public void releaseRecoveryClaims(String tenantId, UUID claimToken) {
         if (tenantId == null || tenantId.isBlank()) throw new IllegalArgumentException("tenantId is required");
         java.util.Objects.requireNonNull(claimToken, "claimToken");
