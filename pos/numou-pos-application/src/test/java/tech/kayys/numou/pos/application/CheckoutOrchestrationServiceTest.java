@@ -19,6 +19,7 @@ class CheckoutOrchestrationServiceTest {
     private static final UUID CHECKOUT = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static final UUID SALE_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private static final Instant NOW = Instant.parse("2026-11-02T00:00:00Z");
+    private CheckoutInventoryPort.ReservationStatus reservationStatus = CheckoutInventoryPort.ReservationStatus.ACTIVE;
     private final Money total = Money.of(new BigDecimal("125.00"), Currency.of("IDR"));
 
     private Sale openSale() {
@@ -144,6 +145,55 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(1, f.releaseCalls);
     }
 
+    @Test void pendingPaymentWithExpiredReservationIsMarkedAtRiskWithoutReleasingStock() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.reservationStatus = CheckoutInventoryPort.ReservationStatus.EXPIRED;
+        CheckoutSession result = f.service.reconcile(TENANT, CHECKOUT);
+        assertEquals(CheckoutSession.Status.RESERVATION_AT_RISK, result.status());
+        assertEquals(0, f.releaseCalls);
+        assertEquals(0, f.commitCalls);
+    }
+
+    @Test void successfulPaymentWithExpiredReservationStopsAutomaticCommitRetries() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.reservationStatus = CheckoutInventoryPort.ReservationStatus.EXPIRED;
+        CheckoutSession result = f.service.reconcile(TENANT, CHECKOUT);
+        assertEquals(CheckoutSession.Status.MANUAL_REVIEW_REQUIRED, result.status());
+        assertEquals(0, f.commitCalls);
+        assertEquals(0, f.releaseCalls);
+        assertEquals(result, f.service.reconcile(TENANT, CHECKOUT));
+    }
+
+    @Test void successfulPaymentWithAlreadyCommittedReservationCompletesWithoutSecondCommit() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.reservationStatus = CheckoutInventoryPort.ReservationStatus.COMMITTED;
+        CheckoutSession result = f.service.reconcile(TENANT, CHECKOUT);
+        assertEquals(CheckoutSession.Status.COMPLETED, result.status());
+        assertEquals(0, f.commitCalls);
+    }
+
+    @Test void failedPaymentWithExpiredReservationCancelsWithoutRedundantRelease() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.FAILED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.reservationStatus = CheckoutInventoryPort.ReservationStatus.EXPIRED;
+        CheckoutSession result = f.service.reconcile(TENANT, CHECKOUT);
+        assertEquals(CheckoutSession.Status.CANCELLED, result.status());
+        assertEquals(0, f.releaseCalls);
+    }
+
+    @Test void unresolvedPaymentWithCommittedReservationRequiresManualReview() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.reservationStatus = CheckoutInventoryPort.ReservationStatus.COMMITTED;
+        CheckoutSession result = f.service.reconcile(TENANT, CHECKOUT);
+        assertEquals(CheckoutSession.Status.MANUAL_REVIEW_REQUIRED, result.status());
+        assertEquals(0, f.releaseCalls);
+        assertEquals(0, f.commitCalls);
+    }
+
     @Test void recoveryWorkerProcessesOnlyTenantScopedBoundedCandidates() {
         Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
         f.service.start(TENANT, CHECKOUT, SALE_ID);
@@ -199,7 +249,8 @@ class CheckoutOrchestrationServiceTest {
                             .filter(s -> s.status() == CheckoutSession.Status.PAYMENT_PENDING
                                     || s.status() == CheckoutSession.Status.PAYMENT_UNKNOWN
                                     || s.status() == CheckoutSession.Status.PAID
-                                    || s.status() == CheckoutSession.Status.COMPENSATION_REQUIRED)
+                                    || s.status() == CheckoutSession.Status.COMPENSATION_REQUIRED
+                                    || s.status() == CheckoutSession.Status.RESERVATION_AT_RISK)
                             .filter(s -> !claims.containsKey(s.id()) || !claims.get(s.id()).until().isAfter(now))
                             .limit(limit).peek(s -> claims.put(s.id(), new RecoveryClaim(token, leaseUntil))).toList();
                 }
@@ -237,6 +288,7 @@ class CheckoutOrchestrationServiceTest {
                 public Reservation reserve(String tenant, UUID checkout, UUID saleId, String key) {
                     reserveCalls++; return new Reservation("reservation-1");
                 }
+                public ReservationSnapshot inspect(String tenant, String ref) { return new ReservationSnapshot(reservationStatus); }
                 public void commit(String tenant, String ref, String key) {
                     commitCalls++;
                     if (failNextCommit) {
