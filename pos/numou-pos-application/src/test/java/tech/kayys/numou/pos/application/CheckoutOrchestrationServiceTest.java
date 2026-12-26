@@ -183,6 +183,17 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(0, f.releaseCalls);
     }
 
+    @Test void manualReviewCheckoutIsVisibleInOperatorQueueAndNotAutomaticallyRetried() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.reservationStatus = CheckoutInventoryPort.ReservationStatus.EXPIRED;
+        f.service.reconcile(TENANT, CHECKOUT);
+
+        CheckoutRecoveryService worker = new CheckoutRecoveryService(f.repository, f.service);
+        assertEquals(1, worker.findManualReviewRequired(TENANT, 10).size());
+        assertEquals(0, worker.recoverTenant(TENANT, 10).attempted());
+    }
+
     @Test void unresolvedPaymentWithCommittedReservationRequiresManualReview() {
         Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
         f.service.start(TENANT, CHECKOUT, SALE_ID);
@@ -253,6 +264,11 @@ class CheckoutOrchestrationServiceTest {
                                     || s.status() == CheckoutSession.Status.RESERVATION_AT_RISK)
                             .filter(s -> !claims.containsKey(s.id()) || !claims.get(s.id()).until().isAfter(now))
                             .limit(limit).peek(s -> claims.put(s.id(), new RecoveryClaim(token, leaseUntil))).toList();
+                }
+                public List<CheckoutSession> findManualReviewRequired(String tenant, int limit) {
+                    return sessions.values().stream().filter(s -> s.tenantId().equals(tenant))
+                            .filter(s -> s.status() == CheckoutSession.Status.MANUAL_REVIEW_REQUIRED)
+                            .limit(limit).toList();
                 }
                 public void releaseRecoveryClaims(String tenant, UUID token) {
                     claims.entrySet().removeIf(entry -> entry.getValue().token().equals(token)
