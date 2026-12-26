@@ -1,36 +1,25 @@
 package tech.kayys.numou.pos.domain;
 
 import tech.kayys.numou.foundation.domain.valueobject.Money;
-
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * A sale-time snapshot of an item reference, display details, quantity and unit price.
- * Catalog and pricing remain the source of truth; this snapshot preserves what was sold.
- *
- * @param productOfferingReference opaque identity of the Commerce Product Offering.
- *                                Null is retained for legacy/manual lines that have not
- *                                yet been linked to the catalog.
- */
-public record SaleLine(
-        UUID id,
-        String itemReference,
-        String displayName,
-        String sku,
-        BigDecimal quantity,
-        String unitOfMeasure,
-        Money unitPrice,
-        String productOfferingReference) {
+/** Sale-time item and accepted unit-price snapshot; catalog and pricing rules remain external. */
+public record SaleLine(UUID id, String itemReference, String displayName, String sku,
+        BigDecimal quantity, String unitOfMeasure, Money unitPrice,
+        String productOfferingReference, SaleLinePriceProvenance priceProvenance) {
 
-    /**
-     * Compatibility constructor for existing/manual sale lines. New catalog-backed
-     * callers should use the canonical constructor and provide the offering reference.
-     */
     public SaleLine(UUID id, String itemReference, String displayName, String sku,
             BigDecimal quantity, String unitOfMeasure, Money unitPrice) {
-        this(id, itemReference, displayName, sku, quantity, unitOfMeasure, unitPrice, null);
+        this(id, itemReference, displayName, sku, quantity, unitOfMeasure, unitPrice, null, null);
+    }
+
+    /** Compatibility constructor for callers supplying an Offering reference. */
+    public SaleLine(UUID id, String itemReference, String displayName, String sku,
+            BigDecimal quantity, String unitOfMeasure, Money unitPrice, String productOfferingReference) {
+        this(id, itemReference, displayName, sku, quantity, unitOfMeasure, unitPrice,
+                productOfferingReference, null);
     }
 
     public SaleLine {
@@ -43,40 +32,27 @@ public record SaleLine(
         itemReference = itemReference.trim();
         displayName = displayName.trim();
         unitOfMeasure = unitOfMeasure.trim();
-        if (itemReference.isEmpty()) {
-            throw new IllegalArgumentException("item reference cannot be blank");
-        }
-        if (displayName.isEmpty()) {
-            throw new IllegalArgumentException("display name cannot be blank");
-        }
-        if (unitOfMeasure.isEmpty()) {
-            throw new IllegalArgumentException("unit of measure cannot be blank");
-        }
-        if (quantity.signum() <= 0) {
-            throw new IllegalArgumentException("quantity must be greater than zero");
-        }
-        if (unitPrice.isNegative()) {
-            throw new IllegalArgumentException("unit price cannot be negative");
-        }
+        if (itemReference.isEmpty()) throw new IllegalArgumentException("item reference cannot be blank");
+        if (displayName.isEmpty()) throw new IllegalArgumentException("display name cannot be blank");
+        if (unitOfMeasure.isEmpty()) throw new IllegalArgumentException("unit of measure cannot be blank");
+        if (quantity.signum() <= 0) throw new IllegalArgumentException("quantity must be greater than zero");
+        if (unitPrice.isNegative()) throw new IllegalArgumentException("unit price cannot be negative");
         if (sku != null) {
             sku = sku.trim();
-            if (sku.isEmpty()) {
-                sku = null;
-            }
+            if (sku.isEmpty()) sku = null;
         }
         if (productOfferingReference != null) {
             productOfferingReference = productOfferingReference.trim();
-            if (productOfferingReference.isEmpty()) {
-                productOfferingReference = null;
-            }
+            if (productOfferingReference.isEmpty()) productOfferingReference = null;
+        }
+        if (priceProvenance != null) {
+            if (!unitPrice.currency().equals(priceProvenance.baseUnitPrice().currency()))
+                throw new IllegalArgumentException("price provenance currency must match unit price currency");
+            if (priceProvenance.finalUnitPrice().amount().compareTo(unitPrice.amount()) != 0)
+                throw new IllegalArgumentException("price provenance must reconcile to accepted unit price");
         }
     }
 
-    /**
-     * Returns the unrounded extended amount. Rounding policy is owned by pricing/tax
-     * and must be applied by the checkout application workflow.
-     */
-    public Money extendedAmount() {
-        return unitPrice.multiply(quantity);
-    }
+    /** Returns the unrounded extended amount; rounding policy remains external. */
+    public Money extendedAmount() { return unitPrice.multiply(quantity); }
 }
