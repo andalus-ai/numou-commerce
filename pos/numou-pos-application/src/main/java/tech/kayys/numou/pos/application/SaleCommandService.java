@@ -67,9 +67,7 @@ public final class SaleCommandService {
                 line.quantity().stripTrailingZeros().toPlainString(), line.unitOfMeasure(),
                 line.unitPrice().amount().stripTrailingZeros().toPlainString(), line.unitPrice().currency(),
                 line.productOfferingReference() == null ? "" : line.productOfferingReference()));
-        if (line.priceProvenance() == null) {
-            fingerprintParts.add("no-price-provenance");
-        } else {
+        if (line.priceProvenance() != null) {
             fingerprintParts.add("price-provenance");
             fingerprintParts.add(line.priceProvenance().priceListReference());
             fingerprintParts.add(line.priceProvenance().baseUnitPrice().amount().stripTrailingZeros().toPlainString());
