@@ -43,7 +43,7 @@ public class PostgresCheckoutRepository implements CheckoutRepository {
 
         String sql = "WITH candidates AS ("
                 + " SELECT tenant_id, checkout_id FROM pos_checkout_session"
-                + " WHERE tenant_id = ? AND status IN ('PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'COMPENSATION_REQUIRED')"
+                + " WHERE tenant_id = ? AND status IN ('PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'COMPENSATION_REQUIRED', 'RESERVATION_AT_RISK')"
                 + " AND (recovery_claim_until IS NULL OR recovery_claim_until <= ?)"
                 + " ORDER BY updated_at ASC, checkout_id ASC LIMIT ?"
                 + " FOR UPDATE SKIP LOCKED"
