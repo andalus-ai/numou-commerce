@@ -97,41 +97,69 @@ public final class CheckoutOrchestrationService {
         return s;
     }
 
-    /** Poll/reconcile after provider callbacks or worker retries; never infer failure from timeout. */
+    /** Poll/reconcile payment and authoritative Inventory reservation state. */
     public CheckoutSession reconcile(String tenantId, UUID checkoutId) {
         String tenant = required(tenantId);
         CheckoutSession s = repository.find(tenant, Objects.requireNonNull(checkoutId))
                 .orElseThrow(() -> new IllegalArgumentException("checkout not found"));
         if (s.status() == CheckoutSession.Status.COMPLETED || s.status() == CheckoutSession.Status.CANCELLED
-                || s.status() == CheckoutSession.Status.STOCK_PENDING) return s;
+                || s.status() == CheckoutSession.Status.STOCK_PENDING
+                || s.status() == CheckoutSession.Status.MANUAL_REVIEW_REQUIRED) return s;
+
         PaymentSnapshot p = payments.find(tenant, s.paymentId())
                 .orElseThrow(() -> new IllegalStateException("payment obligation missing; manual reconciliation required"));
         if (!p.tenantId().equals(tenant) || !p.paymentId().equals(s.paymentId())
                 || p.amount().compareTo(s.amount().amount()) != 0 || !p.currency().equals(s.amount().currency().code()))
             throw new IllegalStateException("payment obligation does not match checkout");
+
+        CheckoutInventoryPort.ReservationStatus reservationStatus = inventory.inspect(
+                tenant, s.reservationReference()).status();
+
         if (p.status() == Status.SUCCEEDED) {
-            if (s.status() != CheckoutSession.Status.PAID
-                    && s.status() != CheckoutSession.Status.COMPENSATION_REQUIRED)
-                s = updateOrReload(tenant, s, s.markPaid(clock.instant()));
-            if (s.status() == CheckoutSession.Status.COMPLETED) return s;
-            try {
-                // The stable idempotency key makes concurrent and ambiguous retries safe.
-                inventory.commit(tenant, s.reservationReference(), key(checkoutId, "commit-stock"));
-            } catch (RuntimeException commitFailure) {
-                if (s.status() == CheckoutSession.Status.PAID) {
-                    s = updateOrReload(tenant, s, s.requireCompensation(clock.instant()));
-                }
-                throw commitFailure;
+            if (reservationStatus == CheckoutInventoryPort.ReservationStatus.EXPIRED
+                    || reservationStatus == CheckoutInventoryPort.ReservationStatus.RELEASED) {
+                return updateOrReload(tenant, s, s.requireManualReview(clock.instant()));
             }
-            if (s.status() == CheckoutSession.Status.COMPLETED) return s;
+            if (s.status() != CheckoutSession.Status.PAID
+                    && s.status() != CheckoutSession.Status.COMPENSATION_REQUIRED) {
+                s = updateOrReload(tenant, s, s.markPaid(clock.instant()));
+            }
+            if (reservationStatus != CheckoutInventoryPort.ReservationStatus.COMMITTED) {
+                try {
+                    // ACTIVE and UNKNOWN are safe to reconcile using the same durable operation key.
+                    inventory.commit(tenant, s.reservationReference(), key(checkoutId, "commit-stock"));
+                } catch (RuntimeException commitFailure) {
+                    if (s.status() == CheckoutSession.Status.PAID) {
+                        s = updateOrReload(tenant, s, s.requireCompensation(clock.instant()));
+                    }
+                    throw commitFailure;
+                }
+            }
             return updateOrReload(tenant, s, s.complete(clock.instant()));
         }
+
         if (p.status() == Status.FAILED || p.status() == Status.CANCELLED || p.status() == Status.EXPIRED) {
-            inventory.release(tenant, s.reservationReference(), key(checkoutId, "release-stock"));
+            if (reservationStatus == CheckoutInventoryPort.ReservationStatus.COMMITTED) {
+                return updateOrReload(tenant, s, s.requireManualReview(clock.instant()));
+            }
+            if (reservationStatus == CheckoutInventoryPort.ReservationStatus.ACTIVE
+                    || reservationStatus == CheckoutInventoryPort.ReservationStatus.UNKNOWN) {
+                inventory.release(tenant, s.reservationReference(), key(checkoutId, "release-stock"));
+            }
             return updateOrReload(tenant, s, s.cancel(clock.instant()));
         }
-        if (p.status() == Status.UNKNOWN && s.status() != CheckoutSession.Status.PAYMENT_UNKNOWN)
+
+        if (reservationStatus == CheckoutInventoryPort.ReservationStatus.COMMITTED) {
+            return updateOrReload(tenant, s, s.requireManualReview(clock.instant()));
+        }
+        if ((reservationStatus == CheckoutInventoryPort.ReservationStatus.EXPIRED
+                || reservationStatus == CheckoutInventoryPort.ReservationStatus.RELEASED)
+                && s.status() != CheckoutSession.Status.RESERVATION_AT_RISK) {
+            return updateOrReload(tenant, s, s.markReservationAtRisk(clock.instant()));
+        }
+        if (p.status() == Status.UNKNOWN && s.status() == CheckoutSession.Status.PAYMENT_PENDING) {
             return updateOrReload(tenant, s, s.markUnknown(clock.instant()));
+        }
         return s;
     }
 
