@@ -10,8 +10,15 @@ import java.util.UUID;
  */
 public interface InventoryCheckoutClient {
     ReservationReceipt reserve(ReserveSaleRequest request);
+    ReservationStatusSnapshot inspect(String tenantId, String reservationReference);
     void commit(String tenantId, String reservationReference, String idempotencyKey);
     void release(String tenantId, String reservationReference, String idempotencyKey);
+
+    enum ReservationStatus { ACTIVE, COMMITTED, RELEASED, EXPIRED, UNKNOWN }
+
+    record ReservationStatusSnapshot(ReservationStatus status) {
+        public ReservationStatusSnapshot { Objects.requireNonNull(status, "status"); }
+    }
 
     record ReserveSaleRequest(String tenantId, UUID checkoutId, UUID saleId, String idempotencyKey,
                               List<CheckoutInventoryDemandResolver.ReservationLine> lines) {
