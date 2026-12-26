@@ -30,6 +30,31 @@ quantity, and location requirements. Commit/release fingerprints include the
 reservation reference and operation kind. Hashes are useful for storage and
 comparison, but must not replace authorization or tenant scoping.
 
+## POS accepted-price snapshot
+
+The POS sale is the accepted commercial snapshot at the point its lines are
+recorded. Each `SaleLine` retains quantity, unit of measure, unit price,
+currency (through `Money`), item/display references, and an optional opaque
+Offering reference. POS does not own the underlying product, price-list, tax,
+or promotion rules.
+
+The `CheckoutPricingPort` receives the persisted sale and must calculate the
+payable amount against those exact line snapshots. It must not silently refresh
+unit prices from the current catalog or price list during checkout. If a
+business flow needs repricing, it must do so explicitly before checkout through
+the versioned sale command path, with the resulting accepted values persisted
+on the sale. Pricing and Promotion remain authoritative for their respective
+evaluation policies; POS only preserves the accepted sale and checkout amount.
+
+The first checkout creation persists the returned amount in
+`CheckoutSession.amount`. A retry for the same tenant + checkout ID + sale ID
+must reuse that amount and must not call pricing again, even if catalog prices,
+promotion availability, or the sale read model subsequently change. Payment
+creation and reconciliation must continue to match this persisted amount and
+currency. This makes the checkout amount stable across retries; it does not
+claim that POS currently persists a detailed tax or promotion allocation
+breakdown on each sale line.
+
 ## Payment capability
 
 The shared `PaymentApplicationPort` contract in Numou Finance already requires
