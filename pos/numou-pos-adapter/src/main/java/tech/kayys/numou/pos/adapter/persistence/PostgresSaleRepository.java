@@ -64,8 +64,12 @@ public class PostgresSaleRepository implements SaleRepository {
     @Override
     @Transactional
     public VersionedSale update(Sale sale, long expectedVersion) {
+        // Sale lifecycle mutations are only valid while the persisted aggregate is OPEN.
+        // The domain enforces this for normal commands; this predicate is the persistence
+        // boundary's defense against stale or incorrectly constructed terminal-state writes.
         String sql = "UPDATE pos_sale SET sale_payload = ?::jsonb, version = version + 1, "
-                + "updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND sale_id = ? AND version = ?";
+                + "updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND sale_id = ? AND version = ? "
+                + "AND sale_payload ->> 'status' = 'OPEN'";
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, writeJson(sale));
