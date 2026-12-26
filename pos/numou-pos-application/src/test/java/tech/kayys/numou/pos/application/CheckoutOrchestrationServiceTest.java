@@ -154,10 +154,14 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(0, f.commitCalls);
     }
 
-    @Test void successfulPaymentWithExpiredReservationStopsAutomaticCommitRetries() {
-        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+    @Test void successfulPaymentAfterReservationExpiryEscalatesFromAtRiskToManualReview() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
         f.service.start(TENANT, CHECKOUT, SALE_ID);
         f.reservationStatus = CheckoutInventoryPort.ReservationStatus.EXPIRED;
+        assertEquals(CheckoutSession.Status.RESERVATION_AT_RISK,
+                f.service.reconcile(TENANT, CHECKOUT).status());
+
+        f.paymentStatus = CheckoutPaymentPort.Status.SUCCEEDED;
         CheckoutSession result = f.service.reconcile(TENANT, CHECKOUT);
         assertEquals(CheckoutSession.Status.MANUAL_REVIEW_REQUIRED, result.status());
         assertEquals(0, f.commitCalls);
@@ -174,10 +178,14 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(0, f.commitCalls);
     }
 
-    @Test void failedPaymentWithExpiredReservationCancelsWithoutRedundantRelease() {
-        Fixture f = new Fixture(CheckoutPaymentPort.Status.FAILED);
+    @Test void failedPaymentAfterReservationExpiryCancelsWithoutRedundantRelease() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.PENDING);
         f.service.start(TENANT, CHECKOUT, SALE_ID);
         f.reservationStatus = CheckoutInventoryPort.ReservationStatus.EXPIRED;
+        assertEquals(CheckoutSession.Status.RESERVATION_AT_RISK,
+                f.service.reconcile(TENANT, CHECKOUT).status());
+
+        f.paymentStatus = CheckoutPaymentPort.Status.FAILED;
         CheckoutSession result = f.service.reconcile(TENANT, CHECKOUT);
         assertEquals(CheckoutSession.Status.CANCELLED, result.status());
         assertEquals(0, f.releaseCalls);
