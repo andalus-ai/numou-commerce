@@ -239,6 +239,25 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(CheckoutSession.Status.COMPENSATION_REQUIRED, f.sessions.get(CHECKOUT).status());
     }
 
+    @Test void recoveryObserverReceivesAggregateReportAndCannotBreakRecovery() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        List<CheckoutRecoveryService.RecoveryReport> observed = new ArrayList<>();
+        CheckoutRecoveryService worker = new CheckoutRecoveryService(f.repository, f.service,
+                Clock.fixed(NOW, ZoneOffset.UTC), java.time.Duration.ofSeconds(60),
+                (report, duration) -> {
+                    observed.add(report);
+                    assertFalse(duration.isNegative());
+                    throw new IllegalStateException("metrics backend unavailable");
+                });
+
+        CheckoutRecoveryService.RecoveryReport report = worker.recoverTenant(TENANT, 10);
+
+        assertEquals(1, report.completed());
+        assertEquals(1, observed.size());
+        assertSame(report, observed.get(0));
+    }
+
     @Test void recoveryWorkerSkipsAnAlreadyClaimedCheckoutAndRetriesAfterLeaseRelease() {
         Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
         f.service.start(TENANT, CHECKOUT, SALE_ID);
