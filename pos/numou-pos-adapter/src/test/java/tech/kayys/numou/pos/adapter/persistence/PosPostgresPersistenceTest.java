@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -118,6 +119,97 @@ class PosPostgresPersistenceTest {
             assertEquals(1, countSales(tenant, sale.id()));
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+
+    @Test
+    void concurrentSameKeyWithDifferentFingerprintsAllowsOnlyOneBusinessCommand() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID actor = UUID.randomUUID();
+        Sale firstSale = sale(tenant, UUID.randomUUID());
+        Sale secondSale = sale(tenant, UUID.randomUUID());
+        AtomicInteger executions = new AtomicInteger();
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(() -> {
+                await(start);
+                try {
+                    idempotency.execute(tenant, actor, "checkout-contended", "OPEN_SALE",
+                            "1".repeat(64), () -> {
+                                executions.incrementAndGet();
+                                return sales.create(firstSale);
+                            });
+                    return true;
+                } catch (PostgresSaleCommandIdempotency.IdempotencyConflictException conflict) {
+                    return false;
+                }
+            }, executor);
+            CompletableFuture<Boolean> second = CompletableFuture.supplyAsync(() -> {
+                await(start);
+                try {
+                    idempotency.execute(tenant, actor, "checkout-contended", "OPEN_SALE",
+                            "2".repeat(64), () -> {
+                                executions.incrementAndGet();
+                                return sales.create(secondSale);
+                            });
+                    return true;
+                } catch (PostgresSaleCommandIdempotency.IdempotencyConflictException conflict) {
+                    return false;
+                }
+            }, executor);
+
+            start.countDown();
+            boolean firstWon = first.join();
+            boolean secondWon = second.join();
+
+            assertNotEquals(firstWon, secondWon,
+                    "exactly one request fingerprint must reserve the idempotency key");
+            assertEquals(1, executions.get(), "only the winning command may execute");
+            assertEquals(1, countSales(tenant, firstSale.id()) + countSales(tenant, secondSale.id()),
+                    "the losing request must not persist its sale");
+            assertEquals(1, countIdempotencyRows(tenant, actor, "checkout-contended"));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void idempotencyKeysAreScopedIndependentlyByTenantAndActor() throws Exception {
+        UUID tenantOne = UUID.randomUUID();
+        UUID tenantTwo = UUID.randomUUID();
+        UUID actorOne = UUID.randomUUID();
+        UUID actorTwo = UUID.randomUUID();
+
+        Sale tenantOneActorOne = sale(tenantOne, UUID.randomUUID());
+        Sale tenantOneActorTwo = sale(tenantOne, UUID.randomUUID());
+        Sale tenantTwoActorOne = sale(tenantTwo, UUID.randomUUID());
+
+        idempotency.execute(tenantOne, actorOne, "shared-key", "OPEN_SALE",
+                FINGERPRINT, () -> sales.create(tenantOneActorOne));
+        idempotency.execute(tenantOne, actorTwo, "shared-key", "OPEN_SALE",
+                FINGERPRINT, () -> sales.create(tenantOneActorTwo));
+        idempotency.execute(tenantTwo, actorOne, "shared-key", "OPEN_SALE",
+                FINGERPRINT, () -> sales.create(tenantTwoActorOne));
+
+        assertEquals(1, countIdempotencyRows(tenantOne, actorOne, "shared-key"));
+        assertEquals(1, countIdempotencyRows(tenantOne, actorTwo, "shared-key"));
+        assertEquals(1, countIdempotencyRows(tenantTwo, actorOne, "shared-key"));
+        assertEquals(1, countSales(tenantOne, tenantOneActorOne.id()));
+        assertEquals(1, countSales(tenantOne, tenantOneActorTwo.id()));
+        assertEquals(1, countSales(tenantTwo, tenantTwoActorOne.id()));
+    }
+
+    private static void await(CountDownLatch start) {
+        try {
+            if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new IllegalStateException("timed out waiting to start concurrent idempotency requests");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while waiting to start concurrent idempotency requests",
+                    interrupted);
         }
     }
 
