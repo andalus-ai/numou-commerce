@@ -87,8 +87,6 @@ public final class CheckoutRecoveryService {
             List<RecoveryFailure> failures) {
         public RecoveryReport {
             failures = List.copyOf(Objects.requireNonNull(failures, "failures"));
-            if (errors != failures.size())
-                throw new IllegalArgumentException("errors must match the number of failure details");
         }
 
         /** Retains source compatibility for callers constructing the original report shape. */
