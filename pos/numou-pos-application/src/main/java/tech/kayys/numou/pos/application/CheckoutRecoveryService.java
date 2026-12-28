@@ -5,6 +5,8 @@ import tech.kayys.numou.pos.domain.CheckoutSession;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -44,6 +46,7 @@ public final class CheckoutRecoveryService {
         var now = clock.instant();
         var candidates = repository.claimRecoverable(tenant, claimToken, now, now.plus(leaseDuration), limit);
         int completed = 0, cancelled = 0, pending = 0, errors = 0;
+        List<RecoveryFailure> failures = new ArrayList<>();
         try {
             for (CheckoutSession candidate : candidates) {
                 try {
@@ -55,9 +58,10 @@ public final class CheckoutRecoveryService {
                     }
                 } catch (RuntimeException failure) {
                     errors++;
+                    failures.add(new RecoveryFailure(candidate.id(), failure.getClass().getSimpleName()));
                 }
             }
-            return new RecoveryReport(candidates.size(), completed, cancelled, pending, errors);
+            return new RecoveryReport(candidates.size(), completed, cancelled, pending, errors, failures);
         } finally {
             // A crash leaves the lease to expire; normal completion releases it promptly.
             repository.releaseRecoveryClaims(tenant, claimToken);
@@ -71,5 +75,25 @@ public final class CheckoutRecoveryService {
         return repository.findManualReviewRequired(tenantId.trim(), limit);
     }
 
-    public record RecoveryReport(int attempted, int completed, int cancelled, int pending, int errors) { }
+    public record RecoveryFailure(UUID checkoutId, String failureType) {
+        public RecoveryFailure {
+            Objects.requireNonNull(checkoutId, "checkoutId");
+            if (failureType == null || failureType.isBlank())
+                throw new IllegalArgumentException("failureType is required");
+        }
+    }
+
+    public record RecoveryReport(int attempted, int completed, int cancelled, int pending, int errors,
+            List<RecoveryFailure> failures) {
+        public RecoveryReport {
+            failures = List.copyOf(Objects.requireNonNull(failures, "failures"));
+            if (errors != failures.size())
+                throw new IllegalArgumentException("errors must match the number of failure details");
+        }
+
+        /** Retains source compatibility for callers constructing the original report shape. */
+        public RecoveryReport(int attempted, int completed, int cancelled, int pending, int errors) {
+            this(attempted, completed, cancelled, pending, errors, List.of());
+        }
+    }
 }
