@@ -222,6 +222,23 @@ class CheckoutOrchestrationServiceTest {
         assertEquals(0, report.errors());
     }
 
+    @Test void recoveryReportIdentifiesFailedCheckoutWithoutLeakingExceptionMessages() {
+        Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
+        f.service.start(TENANT, CHECKOUT, SALE_ID);
+        f.failNextCommit = true;
+
+        CheckoutRecoveryService worker = new CheckoutRecoveryService(f.repository, f.service,
+                Clock.fixed(NOW, ZoneOffset.UTC), java.time.Duration.ofSeconds(60));
+        CheckoutRecoveryService.RecoveryReport report = worker.recoverTenant(TENANT, 10);
+
+        assertEquals(1, report.attempted());
+        assertEquals(1, report.errors());
+        assertEquals(1, report.failures().size());
+        assertEquals(CHECKOUT, report.failures().get(0).checkoutId());
+        assertEquals("IllegalStateException", report.failures().get(0).failureType());
+        assertEquals(CheckoutSession.Status.COMPENSATION_REQUIRED, f.sessions.get(CHECKOUT).status());
+    }
+
     @Test void recoveryWorkerSkipsAnAlreadyClaimedCheckoutAndRetriesAfterLeaseRelease() {
         Fixture f = new Fixture(CheckoutPaymentPort.Status.SUCCEEDED);
         f.service.start(TENANT, CHECKOUT, SALE_ID);
