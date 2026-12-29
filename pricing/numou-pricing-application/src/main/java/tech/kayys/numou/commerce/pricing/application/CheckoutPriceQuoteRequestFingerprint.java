@@ -33,6 +33,9 @@ final class CheckoutPriceQuoteRequestFingerprint {
                 field(digest, context.customerRef() == null ? "" : context.customerRef());
                 field(digest, context.channel().toString());
                 field(digest, context.at().toString());
+                field(digest, context.configuration().productId().toString());
+                field(digest, context.configuration().specificationId() == null
+                        ? "" : context.configuration().specificationId().toString());
                 var selections = context.configuration().selections().stream()
                         .sorted(java.util.Comparator.comparing(s -> s.groupCode() + ":" + s.optionCode()))
                         .toList();
