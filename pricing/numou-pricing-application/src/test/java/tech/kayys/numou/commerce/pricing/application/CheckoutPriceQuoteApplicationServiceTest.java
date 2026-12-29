@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -86,9 +87,10 @@ class CheckoutPriceQuoteApplicationServiceTest {
         service.resolve(command("quote-key-conflict", List.of(line())))
                 .toCompletableFuture().join();
 
-        assertThrows(CheckoutPriceQuoteIdempotencyConflictException.class,
+        CompletionException failure = assertThrows(CompletionException.class,
                 () -> service.resolve(command("quote-key-conflict", List.of(lineWithDifferentListing())))
                         .toCompletableFuture().join());
+        assertInstanceOf(CheckoutPriceQuoteIdempotencyConflictException.class, failure.getCause());
     }
 
     @Test
@@ -100,9 +102,10 @@ class CheckoutPriceQuoteApplicationServiceTest {
         var repository = new InMemoryQuoteRepository();
         var service = service(allow(), resolver, repository);
 
-        assertThrows(IllegalArgumentException.class,
+        CompletionException failure = assertThrows(CompletionException.class,
                 () -> service.resolve(command("quote-key-currency", List.of(line(), lineWithDifferentListing())))
                         .toCompletableFuture().join());
+        assertInstanceOf(IllegalArgumentException.class, failure.getCause());
         assertEquals(0, repository.insertCount.get());
     }
 
