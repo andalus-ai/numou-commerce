@@ -32,7 +32,7 @@ class PosCheckoutRecoveryMetricsTest {
                 .tag("outcome", "error").counter().count());
         assertEquals(0.25, registry.get("numou.pos.checkout.recovery.duration")
                 .timer().totalTime(java.util.concurrent.TimeUnit.SECONDS), 0.0001);
-        assertEquals(7, registry.getMeters().size());
+        assertEquals(8, registry.getMeters().size());
     }
 
     @Test

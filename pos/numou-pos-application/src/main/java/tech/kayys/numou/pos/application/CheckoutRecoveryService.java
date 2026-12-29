@@ -1,6 +1,7 @@
 package tech.kayys.numou.pos.application;
 
 import tech.kayys.numou.pos.application.port.out.CheckoutRepository;
+import tech.kayys.numou.pos.application.port.out.CheckoutRecoveryObserver;
 import tech.kayys.numou.pos.domain.CheckoutSession;
 
 import java.time.Clock;
@@ -22,17 +23,24 @@ public final class CheckoutRecoveryService {
     private final CheckoutOrchestrationService orchestration;
     private final Clock clock;
     private final Duration leaseDuration;
+    private final CheckoutRecoveryObserver observer;
 
     public CheckoutRecoveryService(CheckoutRepository repository, CheckoutOrchestrationService orchestration) {
-        this(repository, orchestration, Clock.systemUTC(), DEFAULT_LEASE);
+        this(repository, orchestration, Clock.systemUTC(), DEFAULT_LEASE, CheckoutRecoveryObserver.NOOP);
     }
 
     public CheckoutRecoveryService(CheckoutRepository repository, CheckoutOrchestrationService orchestration,
             Clock clock, Duration leaseDuration) {
+        this(repository, orchestration, clock, leaseDuration, CheckoutRecoveryObserver.NOOP);
+    }
+
+    public CheckoutRecoveryService(CheckoutRepository repository, CheckoutOrchestrationService orchestration,
+            Clock clock, Duration leaseDuration, CheckoutRecoveryObserver observer) {
         this.repository = Objects.requireNonNull(repository);
         this.orchestration = Objects.requireNonNull(orchestration);
         this.clock = Objects.requireNonNull(clock);
         this.leaseDuration = Objects.requireNonNull(leaseDuration);
+        this.observer = Objects.requireNonNull(observer);
         if (leaseDuration.isZero() || leaseDuration.isNegative())
             throw new IllegalArgumentException("leaseDuration must be positive");
     }
@@ -42,9 +50,10 @@ public final class CheckoutRecoveryService {
         if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
 
         String tenant = tenantId.trim();
+        long startedNanos = System.nanoTime();
+        Instant startedAt = clock.instant();
         UUID claimToken = UUID.randomUUID();
-        var now = clock.instant();
-        var candidates = repository.claimRecoverable(tenant, claimToken, now, now.plus(leaseDuration), limit);
+        var candidates = repository.claimRecoverable(tenant, claimToken, startedAt, startedAt.plus(leaseDuration), limit);
         int completed = 0, cancelled = 0, pending = 0, errors = 0;
         List<RecoveryFailure> failures = new ArrayList<>();
         try {
@@ -61,7 +70,13 @@ public final class CheckoutRecoveryService {
                     failures.add(new RecoveryFailure(candidate.id(), failure.getClass().getSimpleName()));
                 }
             }
-            return new RecoveryReport(candidates.size(), completed, cancelled, pending, errors, failures);
+            RecoveryReport report = new RecoveryReport(candidates.size(), completed, cancelled, pending, errors, failures);
+            try {
+                observer.recoveryCompleted(report, Duration.ofNanos(Math.max(0L, System.nanoTime() - startedNanos)));
+            } catch (RuntimeException ignored) {
+                // Telemetry must never change the outcome of a business recovery pass.
+            }
+            return report;
         } finally {
             // A crash leaves the lease to expire; normal completion releases it promptly.
             repository.releaseRecoveryClaims(tenant, claimToken);
