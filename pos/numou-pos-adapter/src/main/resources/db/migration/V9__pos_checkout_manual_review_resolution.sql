@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS pos_checkout_manual_review_resolution (
     resolution_id UUID PRIMARY KEY,
-    tenant_id UUID NOT NULL,
+    tenant_id VARCHAR(80) NOT NULL,
     checkout_id UUID NOT NULL,
     checkout_version BIGINT NOT NULL CHECK (checkout_version >= 0),
     idempotency_key VARCHAR(160) NOT NULL,
