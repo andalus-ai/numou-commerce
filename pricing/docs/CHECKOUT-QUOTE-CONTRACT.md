@@ -26,7 +26,7 @@ The repository contract is tenant-scoped. It must atomically persist the idempot
 - Concurrent claims must produce one durable quote identity.
 - Reads/replays must not recompute prices from mutable price lists.
 
-The current change introduces the application/domain/SPI contract and tests the application behavior with an in-memory repository test double. **It does not yet provide a production PostgreSQL repository or prove durable persistence.** A database adapter and its concurrency, rollback, tenant-isolation, and process-recovery tests remain required before the capability is production-ready.
+The PostgreSQL adapter stores the idempotency claim, quote header, and all quote lines in one transaction. Its Testcontainers suite covers same-key replay, changed-fingerprint conflict, tenant-scoped keys, concurrent claims, and rollback of a partially written snapshot. The adapter's durable repository boundary is implemented; the host-supplied tenant-aware price resolver and authorization composition still require concrete integration and deployment validation.
 
 ## Host adapter responsibilities
 
