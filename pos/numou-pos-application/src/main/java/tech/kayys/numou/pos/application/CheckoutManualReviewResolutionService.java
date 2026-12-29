@@ -1,7 +1,5 @@
 package tech.kayys.numou.pos.application;
 
-import tech.kayys.numou.pos.domain.CheckoutSession;
-
 import java.time.Clock;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,7 +24,6 @@ public final class CheckoutManualReviewResolutionService {
     public ResolutionReceipt resolve(ResolveCommand command) {
         Objects.requireNonNull(command, "command");
         String tenant = required(command.tenantId(), "tenantId");
-        String actor = required(command.actorId(), "actorId");
         String reason = required(command.reason(), "reason");
         String key = required(command.idempotencyKey(), "idempotencyKey");
         Objects.requireNonNull(command.checkoutId(), "checkoutId");
@@ -35,11 +32,13 @@ public final class CheckoutManualReviewResolutionService {
             throw new IllegalArgumentException("expectedCheckoutVersion cannot be negative");
         if (reason.length() > 1000) throw new IllegalArgumentException("reason exceeds 1000 characters");
         if (key.length() > 160) throw new IllegalArgumentException("idempotencyKey exceeds 160 characters");
-        if (actor.length() > 200) throw new IllegalArgumentException("actorId exceeds 200 characters");
 
-        // Authorization is evaluated against trusted host identity/context. The actor
-        // field is an audit subject, not proof of identity by itself.
-        authorization.requireCanResolve(tenant, actor);
+        // The authenticated actor is resolved by the host authorization adapter;
+        // callers cannot nominate an arbitrary actor for the immutable audit record.
+        String actor = required(authorization.requireCanResolve(tenant),
+                "authenticated actor");
+        if (actor.length() > 200) throw new IllegalArgumentException("authenticated actor exceeds 200 characters");
+
         return resolutions.record(new ResolutionRequest(tenant, command.checkoutId(),
                 command.expectedCheckoutVersion(), key, actor, reason, command.decision(),
                 clock.instant()));
@@ -58,10 +57,11 @@ public final class CheckoutManualReviewResolutionService {
     }
 
     public record ResolveCommand(String tenantId, UUID checkoutId, long expectedCheckoutVersion,
-            String idempotencyKey, String actorId, String reason, Decision decision) { }
+            String idempotencyKey, String reason, Decision decision) { }
 
     public record ResolutionRequest(String tenantId, UUID checkoutId, long expectedCheckoutVersion,
-            String idempotencyKey, String actorId, String reason, Decision decision, java.time.Instant requestedAt) { }
+            String idempotencyKey, String actorId, String reason, Decision decision,
+            java.time.Instant requestedAt) { }
 
     public record ResolutionReceipt(UUID resolutionId, UUID checkoutId, String tenantId,
             long checkoutVersion, String idempotencyKey, Decision decision, java.time.Instant recordedAt,
@@ -69,8 +69,8 @@ public final class CheckoutManualReviewResolutionService {
 
     @FunctionalInterface
     public interface AuthorizationPort {
-        /** Must verify the authenticated host actor has POS_CHECKOUT_MANUAL_REVIEW_RESOLVE in tenant. */
-        void requireCanResolve(String tenantId, String actorId);
+        /** Verifies POS_CHECKOUT_MANUAL_REVIEW_RESOLVE and returns the authenticated actor ID. */
+        String requireCanResolve(String tenantId);
     }
 
     @FunctionalInterface
