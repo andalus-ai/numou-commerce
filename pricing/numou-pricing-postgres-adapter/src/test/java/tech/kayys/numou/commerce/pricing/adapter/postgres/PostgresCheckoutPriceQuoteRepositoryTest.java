@@ -18,6 +18,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,13 +33,15 @@ class PostgresCheckoutPriceQuoteRepositoryTest {
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     private PostgresCheckoutPriceQuoteRepository repository;
+    private DataSource dataSource;
 
     @BeforeEach
     void setUp() {
-        PGSimpleDataSource dataSource = new PGSimpleDataSource();
-        dataSource.setURL(POSTGRES.getJdbcUrl());
-        dataSource.setUser(POSTGRES.getUsername());
-        dataSource.setPassword(POSTGRES.getPassword());
+        PGSimpleDataSource postgresDataSource = new PGSimpleDataSource();
+        postgresDataSource.setURL(POSTGRES.getJdbcUrl());
+        postgresDataSource.setUser(POSTGRES.getUsername());
+        postgresDataSource.setPassword(POSTGRES.getPassword());
+        dataSource = postgresDataSource;
         Flyway.configure().dataSource(dataSource).cleanDisabled(false).load().clean();
         Flyway.configure().dataSource(dataSource).load().migrate();
         repository = new PostgresCheckoutPriceQuoteRepository(dataSource);
@@ -90,11 +98,29 @@ class PostgresCheckoutPriceQuoteRepositoryTest {
         var first = CompletableFuture.supplyAsync(() -> repository.createOrGet(
                 "tenant-a", "concurrent-key", "e".repeat(64), proposed).toCompletableFuture().join());
         var second = CompletableFuture.supplyAsync(() -> repository.createOrGet(
-                "tenant-a", "concurrent-key", "e".repeat(64), quote("tenant-a")).toCompletableFuture().join());
+                "tenant-a", "concurrent-key", "e".repeat(64), proposed).toCompletableFuture().join());
 
         CheckoutPriceQuote left = first.join();
         CheckoutPriceQuote right = second.join();
         assertEquals(left.id(), right.id());
+    }
+
+    @Test
+    void failedLineWriteRollsBackQuoteHeaderAndIdempotencyClaim() throws Exception {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("DROP TABLE pricing_checkout_quote_line");
+        }
+
+        assertThrows(CompletionException.class, () -> repository.createOrGet(
+                "tenant-a", "rollback-key", "f".repeat(64), quote("tenant-a")).toCompletableFuture().join());
+
+        try (Connection connection = dataSource.getConnection();
+             Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery(
+                     "SELECT count(*) FROM pricing_checkout_quote WHERE tenant_id = 'tenant-a' AND idempotency_key = 'rollback-key'")) {
+            assertTrue(result.next());
+            assertEquals(0, result.getInt(1));
+        }
     }
 
     private static CheckoutPriceQuote quote(String tenantId) {
