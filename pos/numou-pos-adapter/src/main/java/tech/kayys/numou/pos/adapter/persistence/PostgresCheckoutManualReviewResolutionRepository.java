@@ -38,12 +38,13 @@ public class PostgresCheckoutManualReviewResolutionRepository implements Resolut
     @Override
     public ResolutionReceipt record(ResolutionRequest request) {
         Objects.requireNonNull(request, "request");
-        final UUID tenant;
+        final UUID tenantUuid;
         try {
-            tenant = UUID.fromString(request.tenantId());
+            tenantUuid = UUID.fromString(request.tenantId());
         } catch (IllegalArgumentException invalidTenant) {
             throw new IllegalArgumentException("POS manual-review tenantId must be a UUID", invalidTenant);
         }
+        final String tenant = request.tenantId();
 
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
@@ -100,7 +101,7 @@ public class PostgresCheckoutManualReviewResolutionRepository implements Resolut
 
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("resolutionId", resolutionId);
-                payload.put("tenantId", tenant);
+                payload.put("tenantId", tenantUuid);
                 payload.put("checkoutId", request.checkoutId());
                 payload.put("checkoutVersion", request.expectedCheckoutVersion());
                 payload.put("idempotencyKey", request.idempotencyKey());
@@ -140,7 +141,7 @@ public class PostgresCheckoutManualReviewResolutionRepository implements Resolut
         }
     }
 
-    private ResolutionReceipt findReplay(Connection c, UUID tenant, ResolutionRequest request) throws SQLException {
+    private ResolutionReceipt findReplay(Connection c, String tenant, ResolutionRequest request) throws SQLException {
         String sql = "SELECT resolution_id, checkout_id, checkout_version, idempotency_key, actor_id, "
                 + "reason, decision, requested_at FROM pos_checkout_manual_review_resolution "
                 + "WHERE tenant_id = ? AND idempotency_key = ?";
