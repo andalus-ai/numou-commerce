@@ -74,7 +74,15 @@ public final class CheckoutPriceQuoteApplicationService {
                 command.buyerPartyId(), command.cartId(), currency, issuedAt,
                 issuedAt.plus(validity), lines);
         return quotes.createOrGet(command.tenantId(), command.idempotencyKey(),
-                CheckoutPriceQuoteRequestFingerprint.calculate(command), proposed);
+                CheckoutPriceQuoteRequestFingerprint.calculate(command), proposed)
+                .thenApply(stored -> {
+                    if (stored == null
+                            || !command.tenantId().equals(stored.tenantId())
+                            || !command.buyerPartyId().equals(stored.buyerPartyId())
+                            || !command.cartId().equals(stored.cartId()))
+                        throw new IllegalStateException("quote repository returned a snapshot outside the requested scope");
+                    return stored;
+                });
     }
 
     private static CheckoutPriceQuoteLine toQuoteLine(
