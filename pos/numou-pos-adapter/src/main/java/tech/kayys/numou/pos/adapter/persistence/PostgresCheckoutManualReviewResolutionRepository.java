@@ -66,7 +66,7 @@ public class PostgresCheckoutManualReviewResolutionRepository implements Resolut
                 String checkoutSql = "SELECT status, version FROM pos_checkout_session "
                         + "WHERE tenant_id = ? AND checkout_id = ? FOR UPDATE";
                 try (PreparedStatement ps = c.prepareStatement(checkoutSql)) {
-                    ps.setObject(1, tenant);
+                    ps.setString(1, tenant);
                     ps.setObject(2, request.checkoutId());
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) throw new IllegalArgumentException("checkout not found in tenant");
@@ -88,7 +88,7 @@ public class PostgresCheckoutManualReviewResolutionRepository implements Resolut
                         """;
                 try (PreparedStatement ps = c.prepareStatement(insert)) {
                     ps.setObject(1, resolutionId);
-                    ps.setObject(2, tenant);
+                    ps.setString(2, tenant);
                     ps.setObject(3, request.checkoutId());
                     ps.setLong(4, request.expectedCheckoutVersion());
                     ps.setString(5, request.idempotencyKey());
@@ -118,7 +118,7 @@ public class PostgresCheckoutManualReviewResolutionRepository implements Resolut
                         """;
                 try (PreparedStatement ps = c.prepareStatement(eventSql)) {
                     ps.setObject(1, resolutionId);
-                    ps.setObject(2, tenant);
+                    ps.setString(2, tenant);
                     ps.setString(3, request.checkoutId().toString());
                     ps.setTimestamp(4, Timestamp.from(request.requestedAt()));
                     ps.setString(5, mapper.writeValueAsString(payload));
