@@ -8,6 +8,8 @@ Start with [the capability catalog](docs/capability-catalog.md) for module owner
 
 Offering · Configuration · Pricing · Promotion · Affiliate · POS · Kiosk · Omnichannel
 
+Pricing's tenant-scoped checkout quote contract and durability requirements are documented in [pricing/README.md](pricing/README.md).
+
 Marketplace and Crowdsource are maintained in their dedicated repositories:
 
 - https://github.com/andalus-ai/numou-marketplace
