@@ -16,7 +16,7 @@ class PosCheckoutRecoveryMetricsTest {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         PosCheckoutRecoveryMetrics metrics = new PosCheckoutRecoveryMetrics(registry);
         CheckoutRecoveryService.RecoveryReport report = new CheckoutRecoveryService.RecoveryReport(
-                4, 1, 1, 1, 1,
+                5, 1, 1, 1, 1, 1,
                 List.of(new CheckoutRecoveryService.RecoveryFailure(
                         UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "IllegalStateException")));
 
@@ -24,15 +24,17 @@ class PosCheckoutRecoveryMetricsTest {
 
         assertEquals(1.0, registry.get("numou.pos.checkout.recovery.passes")
                 .tag("outcome", "with_errors").counter().count());
-        assertEquals(4.0, registry.get("numou.pos.checkout.recovery.checkouts")
+        assertEquals(5.0, registry.get("numou.pos.checkout.recovery.checkouts")
                 .tag("outcome", "attempted").counter().count());
         assertEquals(1.0, registry.get("numou.pos.checkout.recovery.checkouts")
                 .tag("outcome", "completed").counter().count());
         assertEquals(1.0, registry.get("numou.pos.checkout.recovery.checkouts")
+                .tag("outcome", "manual_review_required").counter().count());
+        assertEquals(1.0, registry.get("numou.pos.checkout.recovery.checkouts")
                 .tag("outcome", "error").counter().count());
         assertEquals(0.25, registry.get("numou.pos.checkout.recovery.duration")
                 .timer().totalTime(java.util.concurrent.TimeUnit.SECONDS), 0.0001);
-        assertEquals(8, registry.getMeters().size());
+        assertEquals(9, registry.getMeters().size());
     }
 
     @Test
