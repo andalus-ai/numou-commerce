@@ -35,6 +35,8 @@ public record ResolveCheckoutPriceQuoteCommand(
                 throw new IllegalArgumentException("pricing context customer does not match buyerPartyId");
             if (!line.productId().equals(line.pricingContext().configuration().productId().toString()))
                 throw new IllegalArgumentException("configuration product does not match checkout line");
+            if (!"COMPLETED".equals(line.pricingContext().configuration().status().name()))
+                throw new IllegalArgumentException("checkout pricing requires a completed validated configuration");
         }
     }
 
