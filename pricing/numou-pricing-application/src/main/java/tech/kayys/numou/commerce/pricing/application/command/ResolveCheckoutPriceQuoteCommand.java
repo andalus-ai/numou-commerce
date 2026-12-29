@@ -5,6 +5,8 @@ import tech.kayys.numou.commerce.pricing.domain.PricingContext;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -24,6 +26,16 @@ public record ResolveCheckoutPriceQuoteCommand(
         if (idempotencyKey.length() > 200) throw new IllegalArgumentException("idempotencyKey exceeds 200 characters");
         lines = List.copyOf(Objects.requireNonNull(lines, "lines are required"));
         if (lines.isEmpty()) throw new IllegalArgumentException("at least one checkout line is required");
+        Set<UUID> listingIds = new HashSet<>();
+        for (Line line : lines) {
+            if (!listingIds.add(line.listingId()))
+                throw new IllegalArgumentException("listingId must be unique within a quote request");
+            if (line.pricingContext().customerRef() != null
+                    && !buyerPartyId.equals(line.pricingContext().customerRef()))
+                throw new IllegalArgumentException("pricing context customer does not match buyerPartyId");
+            if (!line.productId().equals(line.pricingContext().configuration().productId().toString()))
+                throw new IllegalArgumentException("configuration product does not match checkout line");
+        }
     }
 
     public record Line(
