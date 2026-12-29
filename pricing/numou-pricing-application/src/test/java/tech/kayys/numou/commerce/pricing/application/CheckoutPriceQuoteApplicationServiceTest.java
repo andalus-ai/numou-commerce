@@ -143,8 +143,10 @@ class CheckoutPriceQuoteApplicationServiceTest {
     private static ResolveCheckoutPriceQuoteCommand.Line line(UUID listingId) {
         var offeringId = ProductOfferingId.generate();
         var productId = ProductId.generate();
+        var configuration = ProductConfiguration.empty(productId);
+        configuration.complete();
         var context = new PricingContext(offeringId, Quantity.of(2, Unit.of("EA")),
-                "buyer-a", ChannelId.of("WEB"), ProductConfiguration.empty(productId), NOW);
+                "buyer-a", ChannelId.of("WEB"), configuration, NOW);
         return new ResolveCheckoutPriceQuoteCommand.Line(listingId, offeringId, "seller-a",
                 "price-source-v1", productId.toString(), "Sample product",
                 new BigDecimal("2"), "EA", context);
