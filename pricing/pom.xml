@@ -29,6 +29,7 @@
         <module>numou-pricing-spi</module>
         <module>numou-pricing-application</module>
         <module>numou-pricing-adapter</module>
+        <module>numou-pricing-postgres-adapter</module>
     </modules>
 
 </project>
