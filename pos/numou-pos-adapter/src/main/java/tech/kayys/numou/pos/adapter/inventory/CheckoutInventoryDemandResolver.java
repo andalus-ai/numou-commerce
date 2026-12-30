@@ -5,10 +5,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Resolves an immutable persisted POS sale snapshot into Inventory identities and warehouse allocations. */
+/**
+ * Resolves the immutable demand snapshot associated with a specific checkout.
+ * Implementations must not re-read a mutable live cart when retrying a reservation.
+ */
 @FunctionalInterface
 public interface CheckoutInventoryDemandResolver {
-    List<ReservationLine> resolve(String tenantId, UUID saleId);
+    List<ReservationLine> resolve(String tenantId, UUID checkoutId, UUID saleId);
 
     record ReservationLine(UUID saleLineId, String inventoryItemId, String warehouseId,
                            BigDecimal quantity, String unitOfMeasure) {

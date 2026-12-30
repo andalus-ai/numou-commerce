@@ -23,7 +23,7 @@ public final class InventoryCapabilityCheckoutAdapter implements CheckoutInvento
         Objects.requireNonNull(saleId, "saleId");
         String key = required(idempotencyKey, "idempotencyKey");
         List<CheckoutInventoryDemandResolver.ReservationLine> lines =
-                List.copyOf(Objects.requireNonNull(demandResolver.resolve(tenant, saleId),
+                List.copyOf(Objects.requireNonNull(demandResolver.resolve(tenant, checkoutId, saleId),
                         "Inventory demand resolver returned null"));
         if (lines.isEmpty()) throw new IllegalStateException("Sale has no resolvable Inventory demand");
 

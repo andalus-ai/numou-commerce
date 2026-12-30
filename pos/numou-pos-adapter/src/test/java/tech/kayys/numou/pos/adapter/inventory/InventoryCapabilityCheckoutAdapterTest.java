@@ -10,12 +10,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class InventoryCapabilityCheckoutAdapterTest {
     private static final String TENANT = "tenant-a";
     private static final UUID CHECKOUT = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID OTHER_CHECKOUT = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
     private static final UUID SALE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private static final UUID OTHER_SALE = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private static final UUID LINE = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
 
     @Test
-    void reserveResolvesSaleDemandAndPassesStableIdempotencyKey() {
+    void reserveResolvesCheckoutSnapshotAndPassesStableIdempotencyKey() {
         var demand = line();
         final InventoryCheckoutClient.ReserveSaleRequest[] captured = new InventoryCheckoutClient.ReserveSaleRequest[1];
         InventoryCheckoutClient client = new FakeClient() {
@@ -24,8 +25,9 @@ class InventoryCapabilityCheckoutAdapterTest {
                 return receipt(TENANT, CHECKOUT, SALE);
             }
         };
-        CheckoutInventoryPort adapter = adapter((tenant, sale) -> {
+        CheckoutInventoryPort adapter = adapter((tenant, checkout, sale) -> {
             assertEquals(TENANT, tenant);
+            assertEquals(CHECKOUT, checkout);
             assertEquals(SALE, sale);
             return List.of(demand);
         }, client);
@@ -47,7 +49,7 @@ class InventoryCapabilityCheckoutAdapterTest {
             }
         };
         assertThrows(IllegalStateException.class,
-                () -> adapter((tenant, sale) -> List.of(), client)
+                () -> adapter((tenant, checkout, sale) -> List.of(), client)
                         .reserve(TENANT, CHECKOUT, SALE, "stable-key"));
         assertFalse(called[0]);
     }
@@ -60,7 +62,7 @@ class InventoryCapabilityCheckoutAdapterTest {
             }
         };
         assertThrows(IllegalStateException.class,
-                () -> adapter((tenant, sale) -> List.of(line()), client)
+                () -> adapter((tenant, checkout, sale) -> List.of(line()), client)
                         .reserve(TENANT, CHECKOUT, SALE, "stable-key"));
     }
 
@@ -73,7 +75,7 @@ class InventoryCapabilityCheckoutAdapterTest {
                 return new ReservationStatusSnapshot(ReservationStatus.EXPIRED);
             }
         };
-        CheckoutInventoryPort adapter = adapter((tenant, sale) -> List.of(), client);
+        CheckoutInventoryPort adapter = adapter((tenant, checkout, sale) -> List.of(), client);
         assertEquals(CheckoutInventoryPort.ReservationStatus.EXPIRED,
                 adapter.inspect(TENANT, "reservation-aggregate-1").status());
     }
@@ -89,7 +91,7 @@ class InventoryCapabilityCheckoutAdapterTest {
                 calls[1] = tenant + "|" + ref + "|" + key;
             }
         };
-        CheckoutInventoryPort adapter = adapter((tenant, sale) -> List.of(), client);
+        CheckoutInventoryPort adapter = adapter((tenant, checkout, sale) -> List.of(), client);
         adapter.commit(TENANT, "reservation-1", "pos:checkout:commit-stock");
         adapter.release(TENANT, "reservation-1", "pos:checkout:release-stock");
         assertEquals("tenant-a|reservation-1|pos:checkout:commit-stock", calls[0]);
@@ -97,20 +99,25 @@ class InventoryCapabilityCheckoutAdapterTest {
     }
 
     @Test
-    void ambiguousReserveRetryReusesTheSameIdempotencyKeyAndDemand() {
+    void ambiguousReserveRetryUsesTheSameCheckoutSnapshotAndDemand() {
         final int[] attempts = {0};
         final String[] keys = new String[2];
-        final int[] demandSizes = new int[2];
+        final List<CheckoutInventoryDemandResolver.ReservationLine>[] demands = new List[2];
+        final UUID[] checkoutIds = new UUID[2];
         InventoryCheckoutClient client = new FakeClient() {
             @Override public ReservationReceipt reserve(ReserveSaleRequest request) {
                 keys[attempts[0]] = request.idempotencyKey();
-                demandSizes[attempts[0]] = request.lines().size();
+                demands[attempts[0]] = request.lines();
+                checkoutIds[attempts[0]] = request.checkoutId();
                 attempts[0]++;
                 if (attempts[0] == 1) throw new IllegalStateException("response lost after Inventory commit");
                 return receipt(TENANT, CHECKOUT, SALE);
             }
         };
-        CheckoutInventoryPort adapter = adapter((tenant, sale) -> List.of(line()), client);
+        CheckoutInventoryPort adapter = adapter((tenant, checkout, sale) -> {
+            assertEquals(CHECKOUT, checkout);
+            return List.of(line());
+        }, client);
 
         assertThrows(IllegalStateException.class,
                 () -> adapter.reserve(TENANT, CHECKOUT, SALE, "pos:" + CHECKOUT + ":reserve"));
@@ -120,7 +127,24 @@ class InventoryCapabilityCheckoutAdapterTest {
         assertEquals(2, attempts[0]);
         assertEquals(keys[0], keys[1]);
         assertEquals("pos:" + CHECKOUT + ":reserve", keys[0]);
-        assertEquals(demandSizes[0], demandSizes[1]);
+        assertEquals(CHECKOUT, checkoutIds[0]);
+        assertEquals(checkoutIds[0], checkoutIds[1]);
+        assertEquals(demands[0], demands[1]);
+    }
+
+    @Test
+    void differentCheckoutIdsResolveDifferentSnapshots() {
+        final UUID[] resolved = new UUID[1];
+        CheckoutInventoryDemandResolver resolver = (tenant, checkout, sale) -> {
+            resolved[0] = checkout;
+            return List.of(line());
+        };
+        InventoryCheckoutClient client = new FakeClient();
+        CheckoutInventoryPort adapter = adapter(resolver, client);
+
+        adapter.reserve(TENANT, OTHER_CHECKOUT, SALE, "other-checkout-reserve");
+
+        assertEquals(OTHER_CHECKOUT, resolved[0]);
     }
 
     private static CheckoutInventoryPort adapter(CheckoutInventoryDemandResolver resolver,

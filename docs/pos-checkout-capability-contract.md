@@ -73,15 +73,23 @@ must not release inventory while payment status is pending or unknown.
 
 ## Inventory capability requirements
 
-The checkout inventory port is supplied by the host integration; this
-repository currently contains no concrete Inventory capability adapter to
-enforce these requirements. Any host adapter must provide the following
-behavior before being used for production checkout:
+Commerce now contains the POS application port and a transport-neutral
+`InventoryCapabilityCheckoutAdapter` that delegates to a host-provided
+`InventoryCheckoutClient`. It does not contain or bind a production transport
+client, and it does not implement Inventory stock or reservation state. The
+host client must provide the following behavior before production checkout:
 
 - `reserve` is idempotent by tenant + operation + key + canonical request
   fingerprint and returns the same reservation reference on an identical replay.
-- Reusing a key for different sale, SKU, quantity, unit, or stock location
+- The demand resolver is checkout-scoped and must read an immutable checkout
+  demand snapshot. An ambiguous retry must not rebuild demand from a mutable
+  live sale/cart.
+- Reusing a key for different sale, item, quantity, unit, or stock location
   returns an explicit idempotency conflict.
+- Inventory reservation is one atomic sale-level operation: reserve all lines
+  or none. Sequential per-line calls are not an acceptable substitute.
+- `inspect` is tenant-authorized and returns Inventory's durable reservation
+  state; POS must not calculate reservation expiry.
 - `commit` and `release` are independently idempotent and mutually
   consistent; a reservation cannot be committed after it has been released
   or released after it has been committed without an explicit domain outcome.
@@ -92,6 +100,11 @@ behavior before being used for production checkout:
   alone is never treated as authorization.
 - The capability returns durable references and normalized outcomes only;
   Commerce must not persist Inventory's stock ledger or provider internals.
+
+The current Supply Chain Inventory API exposes single-item reservation
+operations and does not yet provide the required atomic sale-level batch
+contract. No production client should be bound until that Inventory capability
+exists and passes its own atomicity/idempotency conformance tests.
 
 ## Recovery and persistence rules
 
