@@ -51,3 +51,41 @@ A stale checkout version fails closed. The resolution table is append-only by ap
 ## Integration status
 
 This change adds the application contract and PostgreSQL persistence/outbox adapter. It does not bind a concrete host authorization provider, expose a REST endpoint, or implement a Finance/Inventory event consumer. Those are explicit host integration tasks; the authorization port must be bound before exposing the command to operators.
+
+
+## HTTP operator API
+
+The adapter exposes:
+
+`POST /api/v1/pos/checkouts/{checkoutId}/manual-review/resolutions`
+
+Required headers:
+
+- `Authorization`: authenticated by the host's configured Quarkus security mechanism.
+- `X-Tenant-ID`: tenant selector; it is not trusted until matched against the validated identity attribute.
+- `Idempotency-Key`: tenant-scoped command key (maximum 160 characters).
+
+JSON body:
+
+```json
+{
+  "expectedCheckoutVersion": 12,
+  "reason": "Payment provider confirms capture; inventory reservation expired",
+  "decision": "REQUEST_CROSS_CAPABILITY_RECONCILIATION"
+}
+```
+
+The endpoint does not accept tenant or actor identifiers in the JSON body. It returns the durable resolution receipt. Replays return the original receipt with `replayed=true`.
+
+### Host security mapping
+
+The `QuarkusCheckoutManualReviewAuthorizationAdapter` requires all of the following:
+
+- a non-anonymous `SecurityIdentity`;
+- role `POS_CHECKOUT_MANUAL_REVIEW_RESOLVE`;
+- validated identity attribute `tenant_id` exactly matching `X-Tenant-ID`;
+- a non-blank authenticated principal name, recorded as the actor.
+
+The host must map the tenant claim from its verified authentication token into the `tenant_id` identity attribute and grant the role only through its trusted authorization policy. Do not populate this attribute from an untrusted request header. If the claim or role is missing, the operation fails closed.
+
+The POS adapter deliberately does not choose an OIDC provider, issuer, token format, or tenant-claim mapping; those belong to the deploying host's identity configuration.
