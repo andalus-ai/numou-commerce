@@ -6,6 +6,7 @@ import tech.kayys.numou.pos.domain.CheckoutSession;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -54,7 +55,7 @@ public final class CheckoutRecoveryService {
         Instant startedAt = clock.instant();
         UUID claimToken = UUID.randomUUID();
         var candidates = repository.claimRecoverable(tenant, claimToken, startedAt, startedAt.plus(leaseDuration), limit);
-        int completed = 0, cancelled = 0, pending = 0, errors = 0;
+        int completed = 0, cancelled = 0, pending = 0, manualReviewRequired = 0, errors = 0;
         List<RecoveryFailure> failures = new ArrayList<>();
         try {
             for (CheckoutSession candidate : candidates) {
@@ -63,6 +64,7 @@ public final class CheckoutRecoveryService {
                     switch (result.status()) {
                         case COMPLETED -> completed++;
                         case CANCELLED -> cancelled++;
+                        case MANUAL_REVIEW_REQUIRED -> manualReviewRequired++;
                         default -> pending++;
                     }
                 } catch (RuntimeException failure) {
@@ -70,7 +72,8 @@ public final class CheckoutRecoveryService {
                     failures.add(new RecoveryFailure(candidate.id(), failure.getClass().getSimpleName()));
                 }
             }
-            RecoveryReport report = new RecoveryReport(candidates.size(), completed, cancelled, pending, errors, failures);
+            RecoveryReport report = new RecoveryReport(candidates.size(), completed, cancelled, pending,
+                    manualReviewRequired, errors, failures);
             try {
                 observer.recoveryCompleted(report, Duration.ofNanos(Math.max(0L, System.nanoTime() - startedNanos)));
             } catch (RuntimeException ignored) {
@@ -84,7 +87,7 @@ public final class CheckoutRecoveryService {
     }
 
     /** Returns an operator queue; these checkouts are intentionally not auto-reconciled. */
-    public java.util.List<CheckoutSession> findManualReviewRequired(String tenantId, int limit) {
+    public List<CheckoutSession> findManualReviewRequired(String tenantId, int limit) {
         if (tenantId == null || tenantId.isBlank()) throw new IllegalArgumentException("tenantId is required");
         if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
         return repository.findManualReviewRequired(tenantId.trim(), limit);
@@ -98,15 +101,26 @@ public final class CheckoutRecoveryService {
         }
     }
 
-    public record RecoveryReport(int attempted, int completed, int cancelled, int pending, int errors,
-            List<RecoveryFailure> failures) {
+    public record RecoveryReport(int attempted, int completed, int cancelled, int pending,
+            int manualReviewRequired, int errors, List<RecoveryFailure> failures) {
         public RecoveryReport {
             failures = List.copyOf(Objects.requireNonNull(failures, "failures"));
+            if (attempted < 0 || completed < 0 || cancelled < 0 || pending < 0
+                    || manualReviewRequired < 0 || errors < 0)
+                throw new IllegalArgumentException("recovery counts must not be negative");
+            if (completed + cancelled + pending + manualReviewRequired + errors > attempted)
+                throw new IllegalArgumentException("recovery outcomes cannot exceed attempted checkouts");
+        }
+
+        /** Retains source compatibility for callers using the report shape with failures. */
+        public RecoveryReport(int attempted, int completed, int cancelled, int pending, int errors,
+                List<RecoveryFailure> failures) {
+            this(attempted, completed, cancelled, pending, 0, errors, failures);
         }
 
         /** Retains source compatibility for callers constructing the original report shape. */
         public RecoveryReport(int attempted, int completed, int cancelled, int pending, int errors) {
-            this(attempted, completed, cancelled, pending, errors, List.of());
+            this(attempted, completed, cancelled, pending, 0, errors, List.of());
         }
     }
 }

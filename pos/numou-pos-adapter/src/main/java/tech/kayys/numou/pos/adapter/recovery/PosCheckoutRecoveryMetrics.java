@@ -23,6 +23,7 @@ public class PosCheckoutRecoveryMetrics implements CheckoutRecoveryObserver {
     private final Counter completed;
     private final Counter cancelled;
     private final Counter pending;
+    private final Counter manualReviewRequired;
     private final Counter errors;
     private final Timer duration;
 
@@ -37,6 +38,7 @@ public class PosCheckoutRecoveryMetrics implements CheckoutRecoveryObserver {
         completed = checkoutCounter(registry, "completed");
         cancelled = checkoutCounter(registry, "cancelled");
         pending = checkoutCounter(registry, "pending");
+        manualReviewRequired = checkoutCounter(registry, "manual_review_required");
         errors = checkoutCounter(registry, "error");
         duration = Timer.builder("numou.pos.checkout.recovery.duration").register(registry);
     }
@@ -53,6 +55,7 @@ public class PosCheckoutRecoveryMetrics implements CheckoutRecoveryObserver {
         completed.increment(report.completed());
         cancelled.increment(report.cancelled());
         pending.increment(report.pending());
+        manualReviewRequired.increment(report.manualReviewRequired());
         errors.increment(report.errors());
         duration.record(elapsed);
     }
